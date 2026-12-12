@@ -190,3 +190,29 @@ def test_missing_credentials_raise(monkeypatch):
     monkeypatch.setattr(backend, "NOTION_API_KEY", "")
     with pytest.raises(ValueError, match="NOTION_API_KEY"):
         backend.get_notion_client()
+
+
+def test_fetch_follows_every_page(notion):
+    rows = [_page(f"p{i}", company=f"C{i}", status="New") for i in range(450)]
+
+    def paged(path, method, body):
+        start = int(body.get("start_cursor") or 0)
+        batch = rows[start:start + 100]
+        more = start + 100 < len(rows)
+        return {"results": batch, "has_more": more, "next_cursor": str(start + 100) if more else None}
+
+    notion.request.side_effect = paged
+    assert len(backend.fetch_discovered_leads()) == 450
+
+
+def test_query_pages_still_honours_an_explicit_limit(notion):
+    notion.rows = [_page(f"p{i}") for i in range(5)]
+    assert len(backend.query_pages(notion, DISCOVERY_DB, max_results=1)) == 1
+
+
+def test_remove_local_lead_persists(notion, tmp_path):
+    jobs = [{"company": "Acme", "url": "https://a.test"}, {"company": "Globex", "url": "https://g.test"}]
+    (tmp_path / "discovered_jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+    assert backend.remove_local_lead("https://a.test")
+    assert [j["company"] for j in backend.load_local_discovered_jobs()] == ["Globex"]
+    assert backend.remove_local_lead("https://missing.test")
