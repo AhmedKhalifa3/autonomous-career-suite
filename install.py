@@ -338,6 +338,11 @@ def check_cv_backend():
     lines = proc.stdout.decode("utf-8", "replace").strip().splitlines() or ["(no output)"]
     if proc.returncode == 0:
         ok(lines[-1])
+        found = lines[-1].split("using ", 1)[-1].strip() if "using " in lines[-1] else ""
+        if found and not os.path.isabs(env_value("TEX_ENGINE")):
+            # Apps started from the Dock, Start Menu or app launcher often get a shorter PATH than this shell.
+            info("Claude Desktop and Cursor may not see this shell's PATH. To be safe, add this line to .env:")
+            info("    TEX_ENGINE=%s" % found)
         return
     warn("No TeX engine yet, so CVs can't be compiled. The rest of the suite works without one.")
     for line in lines[1:] if len(lines) > 1 else lines:
