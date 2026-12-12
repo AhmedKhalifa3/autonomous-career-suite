@@ -495,7 +495,7 @@ def print_next_steps(modules):
         d = os.path.join(ROOT, "overleaf-cv-agent")
         servers["overleaf-cv"] = {"command": venv_python(d), "args": [os.path.join(d, "server.py")]}
         # Settings given to the installer's shell rather than .env must reach the MCP server too.
-        overrides = dict((k, os.environ[k]) for k in ("CV_BACKEND", "TEX_ENGINE") if os.environ.get(k))
+        overrides = dict((k, os.environ[k]) for k in ("CV_BACKEND", "TEX_ENGINE") if k in os.environ)
         if overrides:
             servers["overleaf-cv"]["env"] = overrides
 
