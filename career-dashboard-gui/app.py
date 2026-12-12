@@ -1657,7 +1657,11 @@ class CareerDashboardApp(ctk.CTk):
 
     def on_remove_local_lead(self, lead: Dict):
         if lead.get("url") and not remove_local_lead(lead["url"]):
-            self.log(f"⚠️ Could not remove {lead.get('company', 'the lead')} from discovered_jobs.json.\n")
+            self.log(
+                f"⚠️ Could not remove {lead.get('company', 'the lead')} right now. "
+                "Wait for the scout run to finish, then try again.\n"
+            )
+            return
         self.local_leads = [l for l in self.local_leads if l != lead]
         self._update_metrics_and_filter_badges()
         self.render_leads_list()

@@ -360,3 +360,18 @@ def test_delete_discovered_refuses_a_single_lead_with_another_role(notion):
     notion.rows[DISCOVERY_DB] = [make_page("d1", "Acme", role="Frontend")]
     assert server.delete_discovered_job(company="Acme", role="Backend").startswith("❌")
     notion.pages.update.assert_not_called()
+
+
+def test_update_discovered_prefers_the_exact_company(notion):
+    notion.rows[DISCOVERY_DB] = [
+        make_page("d1", "Acme", role="Backend Engineer"),
+        make_page("d2", "Acme Labs", role="Engineer"),
+    ]
+    server.update_discovered_job_status(company="Acme", new_status="Approved", role="Engineer")
+    assert notion.pages.update.call_args.kwargs["page_id"] == "d1"
+
+
+def test_delete_discovered_refuses_several_partial_company_matches(notion):
+    notion.rows[DISCOVERY_DB] = [make_page("d1", "Acme Labs", role="A"), make_page("d2", "Acme Corp", role="A")]
+    assert server.delete_discovered_job(company="Acme", role="A").startswith("⚠️")
+    notion.pages.update.assert_not_called()

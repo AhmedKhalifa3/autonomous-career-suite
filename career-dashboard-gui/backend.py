@@ -74,6 +74,14 @@ _SCHEMA_CACHE: Dict[str, Any] = {}
 _ACTIVE_SCOUT_PROC: Optional[subprocess.Popen] = None
 _SCOUT_LOCK = threading.Lock()
 _STOP_REQUESTED = threading.Event()
+# Serializes this app's read-modify-write changes to discovered_jobs.json (remove, push).
+_INBOX_LOCK = threading.Lock()
+
+
+def scout_is_running() -> bool:
+    """True while a scout run started from this app is writing the local inbox."""
+    with _SCOUT_LOCK:
+        return _ACTIVE_SCOUT_PROC is not None and _ACTIVE_SCOUT_PROC.poll() is None
 
 def get_notion_client() -> Client:
     api_key = os.getenv("NOTION_API_KEY", NOTION_API_KEY)
@@ -517,7 +525,18 @@ def load_local_discovered_jobs() -> List[Dict[str, Any]]:
     return []
 
 def remove_local_lead(url: str) -> bool:
-    """Removes a lead from the local inbox (discovered_jobs.json) so it doesn't come back."""
+    """Removes a lead from the local inbox (discovered_jobs.json) so it doesn't come back.
+
+    Refused (returns False) while a scout run is going, since the scout rewrites the file
+    when it finishes and would bring the lead back.
+    """
+    if scout_is_running():
+        return False
+    with _INBOX_LOCK:
+        return _remove_local_lead_locked(url)
+
+
+def _remove_local_lead_locked(url: str) -> bool:
     json_path = os.path.join(DEFAULT_SCOUT_DIR, "discovered_jobs.json")
     if not os.path.exists(json_path):
         return True
@@ -628,16 +647,24 @@ def push_leads_to_notion(leads: List[Dict[str, Any]], progress_callback: Optiona
 
         disc_path = os.path.join(DEFAULT_SCOUT_DIR, "discovered_jobs.json")
         try:
-            if os.path.exists(disc_path):
-                with open(disc_path, "r", encoding="utf-8") as f:
-                    disc_list = json.load(f)
-                remaining = [j for j in disc_list if j.get("url") not in pushed_urls]
-                with open(disc_path, "w", encoding="utf-8") as f:
-                    json.dump(remaining, f, indent=2)
+            with _INBOX_LOCK:
+                _drop_urls_from_inbox(disc_path, pushed_urls)
         except Exception:
             pass
 
     return success_count
+
+
+def _drop_urls_from_inbox(disc_path: str, urls: set) -> None:
+    """Rewrites discovered_jobs.json without urls, reading it fresh. Call with _INBOX_LOCK held."""
+    if not os.path.exists(disc_path):
+        return
+    with open(disc_path, "r", encoding="utf-8") as f:
+        disc_list = json.load(f)
+    remaining = [j for j in disc_list if j.get("url") not in urls]
+    with open(disc_path, "w", encoding="utf-8") as f:
+        json.dump(remaining, f, indent=2)
+
 
 # --- Scout Process Control ---
 

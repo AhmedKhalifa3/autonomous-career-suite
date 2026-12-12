@@ -1033,6 +1033,16 @@ class SearchRateLimited(Exception):
     """DuckDuckGo refused the query because of rate limiting."""
 
 
+def _is_rate_limit_error(err: Exception) -> bool:
+    text = str(err).lower()
+    return "ratelimit" in text or "104" in text
+
+
+def _raise_if_rate_limited(err: Exception, enabled: bool) -> None:
+    if enabled and _is_rate_limit_error(err):
+        raise SearchRateLimited(str(err)) from err
+
+
 def search_duckduckgo(
     query: str, timelimit: str = "w", max_results: int = 15, raise_on_rate_limit: bool = False
 ) -> List[Dict[str, Any]]:
@@ -1066,9 +1076,9 @@ def search_duckduckgo(
                     # Fallback without strict time limit for ATS dorks
                     try:
                         results = list(ddgs.text(query, max_results=max_results, region="de-de"))
-                    except Exception:
-                        pass
-                elif "ratelimit" in err_str or "104" in err_str:
+                    except Exception as fallback_err:
+                        _raise_if_rate_limited(fallback_err, raise_on_rate_limit)
+                elif _is_rate_limit_error(e):
                     time.sleep(2.5)
                     if raise_on_rate_limit:
                         raise SearchRateLimited(str(e)) from e
@@ -1080,8 +1090,8 @@ def search_duckduckgo(
                 try:
                     time.sleep(0.5)
                     results = list(ddgs.text(query, timelimit="w", max_results=max_results, region="de-de"))
-                except Exception:
-                    pass
+                except Exception as fallback_err:
+                    _raise_if_rate_limited(fallback_err, raise_on_rate_limit)
 
             for r in results:
                 title = r.get("title", "")
@@ -1378,11 +1388,17 @@ def run_scout(
         syncer = NotionJobSyncer()
         if syncer.is_configured():
             try:
-                in_notion = syncer.get_all_job_urls() or set()
-            except Exception:
+                in_notion = syncer.get_all_job_urls(strict=True)
+                to_push = all_local_jobs
+            except Exception as e:
+                # Without a complete list of what's in Notion, older leads might be duplicates.
+                # Push only this run's new leads, as before, and retry the rest next time.
+                print(f"[Warning] Could not read the job URLs already in Notion ({e}).")
+                print("          Pushing only this run's new leads; older local leads wait for the next push.")
                 in_notion = set()
+                to_push = discovered_jobs
             pushed_urls = set()
-            for job in all_local_jobs:
+            for job in to_push:
                 url = job.get("url")
                 if url and url in in_notion:
                     continue

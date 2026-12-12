@@ -457,7 +457,8 @@ def verify_notion_connection() -> str:
         )
 
 def pick_unique_lead(
-    results: List[Dict[str, Any]], company: str, role: str, role_prop: Optional[str], action: str
+    results: List[Dict[str, Any]], company: str, role: str, role_prop: Optional[str], action: str,
+    title_prop: str = "Company",
 ) -> tuple:
     """Picks the one lead a status update or delete applies to.
 
@@ -465,6 +466,19 @@ def pick_unique_lead(
     count, and an exact role match wins over partial ones. Anything other than exactly one
     candidate is refused, so the wrong lead is never changed.
     """
+    # The Notion query matches companies by "contains", so "Acme" also finds "Acme Labs".
+    # Settle the company first: an exact name wins, and leads of several different
+    # companies are refused rather than letting a role match pick one of them.
+    exact_company = [p for p in results if get_page_company(p, title_prop).lower() == company.lower().strip()]
+    if exact_company:
+        results = exact_company
+    else:
+        companies = sorted({get_page_company(p, title_prop) for p in results})
+        if len(companies) > 1:
+            return None, (
+                f"⚠️ '{company}' matches several companies ({', '.join(companies)}). "
+                f"Please give the exact company name to {action} the lead."
+            )
     candidates = results
     if role:
         wanted = role.lower().strip()
@@ -1412,7 +1426,7 @@ def update_discovered_job_status(company: str, new_status: str, role: str = "") 
         if not results:
             return f"❌ Could not find a lead for '{company}' in Discovery Inbox."
 
-        target_page, problem = pick_unique_lead(results, company, role, role_prop, "update")
+        target_page, problem = pick_unique_lead(results, company, role, role_prop, "update", title_prop)
         if problem:
             return problem
 
@@ -1453,7 +1467,7 @@ def delete_discovered_job(company: str, role: str = "") -> str:
         if not results:
             return f"❌ Could not find a lead for '{company}' in Discovery Inbox."
 
-        target_page, problem = pick_unique_lead(results, company, role, role_prop, "delete")
+        target_page, problem = pick_unique_lead(results, company, role, role_prop, "delete", title_prop)
         if problem:
             return problem
 

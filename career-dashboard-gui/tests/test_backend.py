@@ -216,3 +216,10 @@ def test_remove_local_lead_persists(notion, tmp_path):
     assert backend.remove_local_lead("https://a.test")
     assert [j["company"] for j in backend.load_local_discovered_jobs()] == ["Globex"]
     assert backend.remove_local_lead("https://missing.test")
+
+
+def test_remove_local_lead_waits_for_a_running_scout(notion, tmp_path, monkeypatch):
+    (tmp_path / "discovered_jobs.json").write_text(json.dumps([{"url": "https://a.test"}]), encoding="utf-8")
+    monkeypatch.setattr(backend, "scout_is_running", lambda: True)
+    assert backend.remove_local_lead("https://a.test") is False
+    assert len(backend.load_local_discovered_jobs()) == 1
