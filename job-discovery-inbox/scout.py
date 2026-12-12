@@ -29,7 +29,6 @@ load_dotenv()
 
 from config import (
     SEARCH_QUERIES,
-    API_SOURCES,
     ACTIVE_PROFILE,
     DOMAIN_BLACKLIST,
     ATS_DOMAINS,
@@ -369,7 +368,7 @@ OUT_OF_SCOPE_LOCATIONS = {
     "boston", "austin", "seattle", "los angeles", "bengaluru", "bangalore",
     "delhi", "mumbai", "hyderabad", "pune", "noida", "gurgaon", "gurugram",
     "chennai", "kolkata", "boca raton", "boca-raton", "florida", "california",
-    "texas", "turkey", "türkiye", "istanbul", "ankara", "nigeria", "lagos",
+    "texas", "türkiye", "istanbul", "ankara", "nigeria", "lagos",
     "ontario", "montreal", "apac", "latam"
 }
 

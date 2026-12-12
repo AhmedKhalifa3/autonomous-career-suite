@@ -1,0 +1,118 @@
+"""Pure helpers: text extraction, URL checks, company and title parsing, filters."""
+
+import pytest
+
+import scout
+
+
+def test_html_extractor_drops_scripts_and_keeps_lines():
+    parser = scout.HTMLTextExtractor()
+    parser.feed(
+        "<html><head><style>.x{}</style><script>alert(1)</script></head>"
+        "<body><h1>Backend   Engineer</h1><p>Python</p><ul><li>Docker</li></ul></body></html>"
+    )
+    assert parser.get_text() == "Backend Engineer\nPython\nDocker"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("We offer visa sponsorship for this role.", True),
+        ("Relocation support is available.", True),
+        ("We cannot provide visa sponsorship.", False),
+        ("No relocation support.", False),
+        ("", False),
+        ("Great team, flexible hours.", False),
+    ],
+)
+def test_check_relocation_sponsorship(text, expected):
+    assert scout.check_relocation_sponsorship(text) is expected
+
+
+def test_build_language_filter_empty():
+    assert scout.build_language_filter([]) == (None, [])
+
+
+def test_build_language_filter_unknown_language_uses_english_patterns():
+    regex, exemptions = scout.build_language_filter(["Klingon"])
+    assert regex.search("you must be fluent in klingon")
+    assert not regex.search("klingon speakers welcome")
+    assert "klingon is a plus" in exemptions
+
+
+def test_expand_profile_keyword_variants():
+    assert {"principal", "principle", "principals"} <= scout.expand_profile_keyword_variants("Principal")
+    assert {"senior", "sr", "sr.", "snr"} <= scout.expand_profile_keyword_variants("senior")
+    assert "teamlead" in scout.expand_profile_keyword_variants("lead")
+    assert scout.expand_profile_keyword_variants("  ") == set()
+
+
+@pytest.mark.parametrize(
+    "url, is_dork, expected",
+    [
+        ("", False, False),
+        ("https://boards.greenhouse.io/acme/jobs/1", True, True),
+        ("https://boards.greenhouse.io/", True, False),  # bare landing page
+        ("https://boards.greenhouse.io/careers", True, False),
+        ("https://random-blog.com/post/hiring", True, False),  # not an ATS domain
+        ("https://random-blog.com/post/hiring", False, True),  # API feeds skip the domain allowlist
+        ("https://www.linkedin.com/jobs/view/1", False, False),  # blacklisted
+        ("https://duckduckgo.com/y.js?ad_id=1", False, False),  # ad click
+        ("https://x.com/acme/status/123", True, True),
+        ("https://x.com/explore", True, False),
+    ],
+)
+def test_is_valid_job_url(url, is_dork, expected):
+    assert scout.is_valid_job_url(url, is_dork=is_dork) is expected
+
+
+def test_is_valid_job_url_accepts_custom_domains():
+    url = "https://careers.example.org/jobs/42"
+    assert not scout.is_valid_job_url(url, is_dork=True)
+    assert scout.is_valid_job_url(url, is_dork=True, custom_domains=["careers.example.org"])
+
+
+@pytest.mark.parametrize(
+    "title, url, expected",
+    [
+        ("Backend Engineer at Acme", "https://jobs.lever.co/acme/1", "Acme"),
+        ("Werkstudent Python bei Siemens", "https://jobs.siemens.com/1", "Siemens"),
+        ("Backend Engineer | Globex", "https://example.com/1", "Globex"),
+        ("Initech - Backend Engineer", "https://example.com/1", "Initech"),
+        ("Backend Engineer", "https://jobs.ashbyhq.com/umbrella/1", "Ashbyhq"),
+        ("Backend Engineer", "https://acme.personio.de/job/1", "Acme"),
+        ("Python Job", "https://www.stellenwerk.de/erlangen-nuernberg/job/1", "Stellenwerk (Erlangen Nuernberg)"),
+        ('Jane Doe on X: "We are hiring a backend engineer"', "https://x.com/janedoe/status/1", "Jane Doe"),
+        ("hiring backend engineers", "https://x.com/acmehq/status/1", "@acmehq"),
+    ],
+)
+def test_extract_company_from_title(title, url, expected):
+    assert scout.extract_company_from_title(title, url) == expected
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("Backend Engineer - Greenhouse", "Backend Engineer"),
+        ("Backend Engineer | Jobs at Acme", "Backend Engineer"),
+        ("Working Student Python – Personio", "Working Student Python"),
+        ('Jane on X: "Hiring a Backend Engineer"', "Hiring a Backend Engineer"),
+        ("Backend Engineer", "Backend Engineer"),
+    ],
+)
+def test_clean_role_title(raw, expected):
+    assert scout.clean_role_title(raw) == expected
+
+
+def test_markdown_report_escapes_pipes_and_badges_scores():
+    report = scout.generate_markdown_report(
+        [
+            {"score": 8, "role": "Backend | Python", "company": "Acme", "location": "Berlin",
+             "source": "Jobicy API", "url": "https://x.test/1"},
+            {"score": 3, "role": "Engineer", "company": "Globex", "location": "Remote",
+             "source": "Search Dork", "url": ""},
+        ]
+    )
+    assert "Total fresh matching roles: **2**" in report
+    assert "| 🔥 High (8) | **Backend / Python** | Acme |" in report
+    assert "| ⭐ Med (3) | **Engineer** | Globex | Remote | Search Dork | N/A |" in report
