@@ -3,6 +3,9 @@ import os
 from pathlib import Path
 import sys
 
+if sys.version_info < (3, 10):
+    sys.exit("overleaf-cv-agent needs Python 3.10 or newer (found %d.%d)." % sys.version_info[:2])
+
 # Ensure project root is in python path
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -12,6 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
 try:
     from dotenv import load_dotenv
     load_dotenv(PROJECT_ROOT / ".env")
+    load_dotenv(PROJECT_ROOT.parent / ".env")  # suite-wide .env, if any
 except ImportError:
     pass
 

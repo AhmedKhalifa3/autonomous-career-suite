@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 import sys
 
+if sys.version_info < (3, 10):
+    sys.exit("overleaf-cv-agent needs Python 3.10 or newer (found %d.%d)." % sys.version_info[:2])
+
 import requests
 
 # Base directory of this project
@@ -13,6 +16,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 try:
     from dotenv import load_dotenv
     load_dotenv(PROJECT_ROOT / ".env")
+    # Also read the suite-wide .env when this repo is a submodule of autonomous-career-suite.
+    load_dotenv(PROJECT_ROOT.parent / ".env")
 except ImportError:
     pass
 
@@ -35,7 +40,7 @@ def get_api(session_cookie: str = None):
     global _cached_api
     import pyoverleaf
 
-    cookie = session_cookie or os.environ.get("OVERLEAF_SESSION")
+    cookie = session_cookie or os.environ.get("OVERLEAF_SESSION") or os.environ.get("OVERLEAF_SESSION_COOKIE")
     if not cookie:
         raise ValueError(
             "OVERLEAF_SESSION is missing. Please set it in your .env file or environment."
@@ -196,6 +201,8 @@ def count_pdf_pages(pdf_path: str) -> int:
 
 # ---------- CLI execution ----------
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # emoji-safe on Windows
     role = sys.argv[1] if len(sys.argv) > 1 else input("Role slug (e.g. Agent_Dev): ")
 
     if len(sys.argv) > 2:

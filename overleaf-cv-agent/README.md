@@ -46,8 +46,8 @@
 git clone https://github.com/AhmedKhalifa3/overleaf-cv-agent.git
 cd overleaf-cv-agent
 
-# Create and activate virtual environment
-python3 -m venv .venv
+# Create and activate virtual environment (Python 3.10 or newer required)
+python3 -m venv .venv      # On Windows: py -3 -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install dependencies
