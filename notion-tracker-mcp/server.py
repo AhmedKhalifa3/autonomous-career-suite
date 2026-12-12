@@ -4,8 +4,15 @@ A Model Context Protocol server that tracks job applications in Notion.
 Supports both classic Notion databases and Notion's Data Sources architecture.
 """
 
-import os
 import sys
+
+if sys.version_info < (3, 10):
+    sys.exit(
+        "notion-tracker-mcp needs Python 3.10 or newer (found %d.%d), "
+        "because the mcp library requires it." % sys.version_info[:2]
+    )
+
+import os
 import mimetypes
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -17,7 +24,7 @@ from notion_client import Client
 load_dotenv()
 
 NOTION_API_KEY = os.getenv("NOTION_API_KEY", "")
-NOTION_JOB_TRACKER_DB_ID = os.getenv("NOTION_JOB_TRACKER_DB_ID", "")
+NOTION_JOB_TRACKER_DB_ID = os.getenv("NOTION_JOB_TRACKER_DB_ID", "") or os.getenv("NOTION_DATABASE_ID", "")
 NOTION_DISCOVERED_JOBS_DB_ID = os.getenv("NOTION_DISCOVERED_JOBS_DB_ID", "")
 
 def clean_id(raw_id: str) -> str:
@@ -1472,6 +1479,23 @@ def clean_dismissed_discovered_jobs() -> str:
     except Exception as e:
         return f"❌ Failed to clean dismissed jobs: {str(e)}"
 
+def _find_scout_dir() -> str:
+    """Locates job-discovery-inbox: SCOUT_PROJECT_PATH, then sibling folders."""
+    override = os.getenv("SCOUT_PROJECT_PATH")
+    if override and os.path.isdir(os.path.expanduser(override)):
+        return os.path.abspath(os.path.expanduser(override))
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(here, "..", "job-discovery-inbox"),
+        os.path.join(here, "..", "job_discovery_inbox"),
+        os.path.expanduser("~/Projects/Personal/job_discovery_inbox"),
+    ]
+    for c in candidates:
+        if os.path.isdir(c):
+            return os.path.abspath(c)
+    return os.path.abspath(candidates[0])
+
+
 @app.tool(
     name="run_job_scout",
     description="Runs the Job Scout discovery engine to scrape and push newly posted jobs matching your profile.yaml to your Notion Discovery Inbox. Specify freshness ('24h' or 'week'), optional category ('all'), and optional profile_path."
@@ -1480,8 +1504,11 @@ def run_job_scout(freshness: str = "24h", category: str = "all", profile_path: O
     """Executes job_discovery_inbox/scout.py and pushes matches to Notion."""
     try:
         import subprocess
-        scout_dir = os.path.expanduser("~/Projects/Personal/job_discovery_inbox")
-        python_bin = os.path.join(scout_dir, ".venv/bin/python")
+        scout_dir = _find_scout_dir()
+        if os.name == "nt":
+            python_bin = os.path.join(scout_dir, ".venv", "Scripts", "python.exe")
+        else:
+            python_bin = os.path.join(scout_dir, ".venv", "bin", "python")
         if not os.path.exists(python_bin):
             python_bin = sys.executable
 
@@ -1493,7 +1520,12 @@ def run_job_scout(freshness: str = "24h", category: str = "all", profile_path: O
         if profile_path:
             cmd.extend(["--profile", profile_path])
 
-        res = subprocess.run(cmd, cwd=scout_dir, capture_output=True, text=True, timeout=180)
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"  # Emoji-safe output on Windows
+        res = subprocess.run(
+            cmd, cwd=scout_dir, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180, env=env,
+        )
 
         if res.returncode == 0:
             return f"✅ Job Scout executed successfully!\n\n```text\n{res.stdout[-800:]}\n```\nUse `list_discovered_jobs` to see the newly logged postings."

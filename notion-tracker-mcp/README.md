@@ -70,12 +70,14 @@ This MCP server serves as the central cockpit connecting your discovery tools an
 
 ### 1. Installation
 
+Requires **Python 3.10 or newer** (the `mcp` library does not support older versions; macOS ships 3.9, so install a newer one with `brew install python@3.12` or from [python.org](https://www.python.org/downloads/)).
+
 ```bash
 git clone https://github.com/AhmedKhalifa3/notion-tracker-mcp.git
 cd notion-tracker-mcp
 
 # Create virtual environment
-python3 -m venv .venv
+python3 -m venv .venv      # On Windows: py -3 -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install dependencies
@@ -165,6 +167,8 @@ Add this server to your `claude_desktop_config.json`:
   }
 }
 ```
+
+On Windows, use `C:\\path\\to\\notion-tracker-mcp\\.venv\\Scripts\\python.exe` as the `command`.
 
 *(Restart Claude Desktop or your IDE after editing the configuration).*
 
