@@ -143,7 +143,7 @@ cp autonomous-career-suite-old/job-discovery-inbox/profile.yaml autonomous-caree
 cd autonomous-career-suite && ./install.sh
 ```
 
-If you clone to the same path as before, the MCP paths in your Claude Desktop config stay the same. Otherwise, replace them with the block the installer prints. Delete the old folder once everything works.
+Copy any other personal files from the module folders the same way, such as `overleaf-cv-agent/cv.tex`, or `seen_jobs.json` and `discovered_jobs.json` in `job-discovery-inbox/`. If you clone to the same path as before, the MCP paths in your Claude Desktop config stay the same. Otherwise, replace them with the block the installer prints. Delete the old folder once everything works.
 
 ---
 
