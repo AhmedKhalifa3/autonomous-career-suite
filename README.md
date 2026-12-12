@@ -98,7 +98,7 @@ The installer:
 5. Adds a **Career Cockpit** launcher: an app in `~/Applications` on macOS, a Start Menu shortcut on Windows, an app-menu entry on Linux.
 6. Prints the Claude Desktop / Cursor MCP config with the correct paths for your machine.
 
-It is safe to run again at any time, for example after `git pull`. Options:
+It is safe to run again at any time, for example after `git pull --recurse-submodules`. Options:
 
 ```bash
 ./install.sh --only job-discovery-inbox notion-tracker-mcp   # set up some modules only
