@@ -1,10 +1,9 @@
 # tests/test_compiler.py
 import os
-from pathlib import Path
 import tempfile
 import unittest
 
-from main import extract_latex, rename_pdf, count_pdf_pages
+from main import extract_latex, rename_pdf
 
 
 class TestOverleafCVCompiler(unittest.TestCase):

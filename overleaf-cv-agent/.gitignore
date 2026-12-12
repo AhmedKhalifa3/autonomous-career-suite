@@ -20,3 +20,4 @@ out/
 # IDE files
 .vscode/
 .idea/
+.pytest_cache/
