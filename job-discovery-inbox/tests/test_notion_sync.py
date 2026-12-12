@@ -63,6 +63,14 @@ def test_not_configured_without_credentials():
     assert syncer.get_all_job_urls() == set()
 
 
+def test_template_placeholders_are_not_credentials(monkeypatch):
+    # install.py copies .env.example to .env; its placeholder values must not trigger Notion calls.
+    monkeypatch.setenv("NOTION_API_KEY", "ntn_your_notion_api_secret_key_here")
+    monkeypatch.setenv("NOTION_DISCOVERED_JOBS_DB_ID", "your_discovery_inbox_database_id_here")
+    monkeypatch.setenv("NOTION_JOB_TRACKER_DB_ID", "your_applications_database_id_here")
+    assert not NotionJobSyncer().is_configured()
+
+
 def test_reads_ids_from_environment(monkeypatch, notion):
     monkeypatch.setenv("NOTION_API_KEY", "secret_test")
     monkeypatch.setenv("NOTION_JOB_TRACKER_DB_ID", "db123")

@@ -12,14 +12,21 @@ load_dotenv()
 
 NOTION_VERSION = "2022-06-28"
 
+
+def _env(name: str) -> Optional[str]:
+    """An env var's value, or None when unset or still the 'your_..._here' placeholder from .env.example."""
+    value = (os.getenv(name) or "").strip()
+    lowered = value.lower()
+    return None if not value or ("your_" in lowered and lowered.endswith("_here")) else value
+
 class NotionJobSyncer:
     def __init__(self, api_key: Optional[str] = None, database_id: Optional[str] = None):
-        self.api_key = api_key or os.getenv("NOTION_API_KEY")
+        self.api_key = api_key or _env("NOTION_API_KEY")
         # Priority: dedicated discovery DB ID, then fallback to tracker DB ID
         self.database_id = (
             database_id
-            or os.getenv("NOTION_DISCOVERED_JOBS_DB_ID")
-            or os.getenv("NOTION_JOB_TRACKER_DB_ID")
+            or _env("NOTION_DISCOVERED_JOBS_DB_ID")
+            or _env("NOTION_JOB_TRACKER_DB_ID")
         )
         self.headers = {
             "Authorization": f"Bearer {self.api_key}",

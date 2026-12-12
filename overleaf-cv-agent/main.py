@@ -58,7 +58,9 @@ def get_api(session_cookie: str = None):
     global _cached_api
     import pyoverleaf
 
-    cookie = session_cookie or os.environ.get("OVERLEAF_SESSION") or os.environ.get("OVERLEAF_SESSION_COOKIE")
+    cookie = session_cookie or next(
+        (os.environ[k] for k in ("OVERLEAF_SESSION", "OVERLEAF_SESSION_COOKIE") if _is_set(k)), None
+    )
     if not cookie:
         raise ValueError(
             "OVERLEAF_SESSION is missing. Please set it in your .env file or environment."
@@ -208,7 +210,7 @@ def generate_cv(
             os.remove(tmp)  # don't leave an unnamed output-*.pdf behind
             raise
 
-    pid = project_id or os.environ.get("OVERLEAF_PROJECT_ID")
+    pid = project_id or (os.environ.get("OVERLEAF_PROJECT_ID") if _is_set("OVERLEAF_PROJECT_ID") else None)
     if not pid:
         raise ValueError(
             "OVERLEAF_PROJECT_ID is missing. Please set it in your .env file or pass it as an argument."
@@ -239,6 +241,13 @@ def count_pdf_pages(pdf_path: str) -> int:
             return 1
 
 
+def _is_set(name: str) -> bool:
+    """Whether an env var has a real value, not the 'your_..._here' placeholder from .env.example."""
+    value = os.environ.get(name, "").strip().strip("'\"")
+    lowered = value.lower()
+    return bool(value) and not ("your_" in lowered and lowered.endswith("_here"))
+
+
 def check_setup() -> tuple:
     """Whether the configured backend is ready to use. Returns (ready, message)."""
     try:
@@ -258,19 +267,37 @@ def check_setup() -> tuple:
             return False, f"CV backend: local, using {engine}\n{problem}"
         return True, f"CV backend: local, using {engine}"
     missing = []
-    if not (os.environ.get("OVERLEAF_SESSION") or os.environ.get("OVERLEAF_SESSION_COOKIE")):
+    if not (_is_set("OVERLEAF_SESSION") or _is_set("OVERLEAF_SESSION_COOKIE")):
         missing.append("OVERLEAF_SESSION")
-    if not os.environ.get("OVERLEAF_PROJECT_ID"):
+    if not _is_set("OVERLEAF_PROJECT_ID"):
         missing.append("OVERLEAF_PROJECT_ID")
     if missing:
         return False, f"CV backend: overleaf. Missing in .env: {', '.join(missing)}"
     return True, "CV backend: overleaf"
 
 
+USAGE = """\
+usage: python main.py ROLE [LATEX]
+       python main.py --check
+
+Compiles a CV PDF into out/, on Overleaf or on this computer (CV_BACKEND in .env).
+
+  ROLE     role slug used in the PDF name, e.g. Agent_Dev
+  LATEX    a .tex file path or LaTeX text; read from stdin when piped,
+           else cv.tex (or cv.example.tex) is used
+  --check  report whether the configured CV backend is ready, and exit
+"""
+
+
 # ---------- CLI execution ----------
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # emoji-safe on Windows
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print(USAGE, end="")
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1].startswith("-") and sys.argv[1] != "--check":
+        sys.exit(f"Unknown option: {sys.argv[1]}\n\n{USAGE}")
     if len(sys.argv) > 1 and sys.argv[1] == "--check":
         ready, message = check_setup()
         print(message)
@@ -291,7 +318,12 @@ if __name__ == "__main__":
         else:
             source = input("LaTeX source (file path or text): ")
 
-    final_path = generate_cv(role, source)
+    try:
+        final_path = generate_cv(role, source)
+    except CVGenerationDisabled as e:
+        sys.exit(str(e))
+    except Exception as e:
+        sys.exit(f"ERROR: could not compile the CV: {e}")
     pages = count_pdf_pages(final_path)
     print(f"saved: {final_path} ({pages} page{'s' if pages != 1 else ''})")
     if pages > 1:
