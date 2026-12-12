@@ -112,24 +112,42 @@ Projects/Personal/
 
 ## ⚡ Quickstart & Installation
 
+> **Easiest path:** clone the full [Autonomous Career Suite](https://github.com/AhmedKhalifa3/autonomous-career-suite) and run its one-command installer. It sets up this app, the scraper, and a launcher on macOS, Windows, or Linux.
+
 ### 1. Prerequisites
 
-Ensure you have Python 3.10+ installed with `tkinter` support (on Ubuntu: `sudo apt install python3-tk`).
+Python **3.10 or newer** with `tkinter` support:
+
+| OS | How to get it |
+| :--- | :--- |
+| macOS | `brew install python@3.12 python-tk@3.12`, or the installer from [python.org](https://www.python.org/downloads/). The system Python 3.9 is too old. |
+| Windows | `winget install Python.Python.3.12`, or the installer from [python.org](https://www.python.org/downloads/) (tkinter is included). |
+| Ubuntu / Debian | `sudo apt install python3 python3-venv python3-tk` |
 
 ### 2. Setup Virtual Environment
 
+macOS / Linux:
+
 ```bash
-cd ~/Projects/Personal/career-dashboard-gui
+cd career-dashboard-gui
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+Windows (PowerShell):
+
+```powershell
+cd career-dashboard-gui
+py -3 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
 ### 3. Launch the Application
 
 ```bash
-cd ~/Projects/Personal/career-dashboard-gui
-./run.sh
+./run.sh        # macOS / Linux
+run.bat         # Windows (or double-click it)
 ```
 
 ### 4. Install as a Native Linux Desktop App (Ubuntu / GNOME)
@@ -137,7 +155,7 @@ cd ~/Projects/Personal/career-dashboard-gui
 To integrate Career Cockpit directly into your Ubuntu Application Menu and Dock (with app icon and keyboard search):
 
 ```bash
-cd ~/Projects/Personal/career-dashboard-gui
+cd career-dashboard-gui
 ./install_desktop_app.sh
 ```
 
@@ -149,7 +167,7 @@ cd ~/Projects/Personal/career-dashboard-gui
 To compile the entire application and its dependencies into a standalone binary:
 
 ```bash
-cd ~/Projects/Personal/career-dashboard-gui
+cd career-dashboard-gui
 ./build_binary.sh
 ```
 

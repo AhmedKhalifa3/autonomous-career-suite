@@ -4,8 +4,15 @@ A modern, high-performance CustomTkinter desktop GUI for managing autonomous
 job discovery, scoring, triage, and active application pipeline tracking.
 """
 
-import os
 import sys
+
+if sys.version_info < (3, 10):
+    sys.exit(
+        "Career Cockpit needs Python 3.10 or newer (found %d.%d). "
+        "Run the suite installer, or create .venv with a newer Python." % sys.version_info[:2]
+    )
+
+import os
 import queue
 import threading
 import webbrowser

@@ -13,18 +13,29 @@ from typing import Any, Callable, Dict, List, Optional
 from dotenv import load_dotenv
 from notion_client import Client
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
 # Load environment variables (checking local, then parent/peer project folders)
-load_dotenv()
+load_dotenv(os.path.join(_HERE, ".env"))
 if not os.getenv("NOTION_API_KEY"):
     for peer_env in [
-        "../.env",
-        "../notion-tracker-mcp/.env",
-        "../job_discovery_inbox/.env",
-        "../job-discovery-inbox/.env",
+        os.path.join(_HERE, "..", ".env"),
+        os.path.join(_HERE, "..", "notion-tracker-mcp", ".env"),
+        os.path.join(_HERE, "..", "job_discovery_inbox", ".env"),
+        os.path.join(_HERE, "..", "job-discovery-inbox", ".env"),
     ]:
         if os.path.exists(peer_env):
             load_dotenv(peer_env)
             break
+
+
+def venv_python(project_dir: str) -> str:
+    """Returns the Python interpreter of project_dir/.venv on any OS, or the current one."""
+    if os.name == "nt":
+        candidate = os.path.join(project_dir, ".venv", "Scripts", "python.exe")
+    else:
+        candidate = os.path.join(project_dir, ".venv", "bin", "python")
+    return candidate if os.path.exists(candidate) else sys.executable
 
 def clean_id(raw_id: str) -> str:
     if not raw_id:
@@ -58,6 +69,7 @@ DEFAULT_SCOUT_DIR = _find_scout_dir()
 _SCHEMA_CACHE: Dict[str, Any] = {}
 _ACTIVE_SCOUT_PROC: Optional[subprocess.Popen] = None
 _SCOUT_LOCK = threading.Lock()
+_STOP_REQUESTED = threading.Event()
 
 def get_notion_client() -> Client:
     api_key = os.getenv("NOTION_API_KEY", NOTION_API_KEY)
@@ -605,7 +617,11 @@ def stop_scout_process() -> bool:
     global _ACTIVE_SCOUT_PROC
     with _SCOUT_LOCK:
         if _ACTIVE_SCOUT_PROC and _ACTIVE_SCOUT_PROC.poll() is None:
+            _STOP_REQUESTED.set()
             try:
+                if os.name == "nt":
+                    _ACTIVE_SCOUT_PROC.kill()
+                    return True
                 pgid = os.getpgid(_ACTIVE_SCOUT_PROC.pid)
                 os.killpg(pgid, signal.SIGTERM)
                 threading.Event().wait(0.2)
@@ -631,9 +647,7 @@ def run_scout_process(
     """Runs scout.py locally (without automatic pushing to Notion)."""
     global _ACTIVE_SCOUT_PROC
     scout_dir = DEFAULT_SCOUT_DIR
-    python_bin = os.path.join(scout_dir, ".venv/bin/python")
-    if not os.path.exists(python_bin):
-        python_bin = sys.executable
+    python_bin = venv_python(scout_dir)
 
     scout_script = os.path.join(scout_dir, "scout.py")
     if not os.path.exists(scout_script):
@@ -664,6 +678,7 @@ def run_scout_process(
 
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"  # Emoji-safe logs on Windows consoles
 
     process = subprocess.Popen(
         cmd,
@@ -671,12 +686,15 @@ def run_scout_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
         env=env,
-        start_new_session=True  # Separate process group for instant killpg
+        start_new_session=(os.name != "nt"),  # Separate process group for instant killpg (POSIX)
     )
 
     with _SCOUT_LOCK:
+        _STOP_REQUESTED.clear()
         _ACTIVE_SCOUT_PROC = process
 
     try:
@@ -694,7 +712,10 @@ def run_scout_process(
     with _SCOUT_LOCK:
         _ACTIVE_SCOUT_PROC = None
 
-    if ret in (-signal.SIGTERM, -signal.SIGKILL, 137):
+    stopped_codes = {-signal.SIGTERM, 137}
+    if hasattr(signal, "SIGKILL"):  # SIGKILL does not exist on Windows
+        stopped_codes.add(-signal.SIGKILL)
+    if ret in stopped_codes or _STOP_REQUESTED.is_set():
         if log_callback:
             log_callback("\n⏹️ Scout process stopped immediately by user.\n")
         return -1
