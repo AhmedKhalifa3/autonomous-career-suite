@@ -296,3 +296,67 @@ def test_run_job_scout_builds_command(monkeypatch, tmp_path):
 def test_run_job_scout_reports_missing_scout(monkeypatch, tmp_path):
     monkeypatch.setenv("SCOUT_PROJECT_PATH", str(tmp_path))
     assert server.run_job_scout().startswith("❌ scout.py not found")
+
+
+# --- review fixes ------------------------------------------------------------
+
+
+def test_track_update_keeps_the_original_applied_date(notion):
+    notion.rows[TRACKER_DB] = [make_page("p1", "Acme", role="Engineer", date="2026-11-01")]
+    server.track_job_application(company="Acme", role="Engineer", status="Interview")
+    assert "Applied Date" not in notion.pages.update.call_args.kwargs["properties"]
+
+
+def test_track_update_sets_an_explicit_applied_date(notion):
+    notion.rows[TRACKER_DB] = [make_page("p1", "Acme", role="Engineer", date="2026-11-01")]
+    server.track_job_application(company="Acme", role="Engineer", applied_date="2026-11-05")
+    props = notion.pages.update.call_args.kwargs["properties"]
+    assert props["Applied Date"] == {"date": {"start": "2026-11-05"}}
+
+
+def test_long_job_description_is_kept_whole_and_sent_in_batches(notion):
+    jd = "\n".join(f"Line {i}" for i in range(250))
+    server.track_job_application(company="Acme", role="Engineer", job_description=jd)
+    created = notion.pages.create.call_args.kwargs["children"]
+    appended = [c.kwargs["children"] for c in notion.blocks.children.append.call_args_list]
+    assert len(created) == 100 and all(len(batch) <= 100 for batch in appended)
+    texts = [b["paragraph"]["rich_text"][0]["text"]["content"]
+             for b in created + [b for batch in appended for b in batch] if b["type"] == "paragraph"]
+    assert "Line 0" in texts and "Line 249" in texts
+
+
+@pytest.mark.parametrize("role, domain", [
+    ("HTML Developer", "Software Engineering"),
+    ("Retail Backend Engineer", "Backend"),
+    ("AI/ML Engineer", "AI / Machine Learning"),
+    ("Rapid Prototyper", "Software Engineering"),
+])
+def test_infer_domain_matches_short_acronyms_as_words(role, domain):
+    assert server.infer_domain(role) == domain
+
+
+def test_update_discovered_refuses_without_role_when_ambiguous(notion):
+    notion.rows[DISCOVERY_DB] = [make_page("d1", "Acme", role="Frontend"), make_page("d2", "Acme", role="Backend")]
+    assert server.update_discovered_job_status(company="Acme", new_status="Approved").startswith("⚠️")
+    notion.pages.update.assert_not_called()
+
+
+def test_update_discovered_refuses_a_role_that_matches_none(notion):
+    notion.rows[DISCOVERY_DB] = [make_page("d1", "Acme", role="Frontend"), make_page("d2", "Acme", role="Backend")]
+    assert server.update_discovered_job_status(company="Acme", new_status="Approved", role="Data").startswith("❌")
+    notion.pages.update.assert_not_called()
+
+
+def test_update_discovered_prefers_the_exact_role(notion):
+    notion.rows[DISCOVERY_DB] = [
+        make_page("d1", "Acme", role="Backend Engineer"),
+        make_page("d2", "Acme", role="Senior Backend Engineer"),
+    ]
+    server.update_discovered_job_status(company="Acme", new_status="Approved", role="backend engineer")
+    assert notion.pages.update.call_args.kwargs["page_id"] == "d1"
+
+
+def test_delete_discovered_refuses_a_single_lead_with_another_role(notion):
+    notion.rows[DISCOVERY_DB] = [make_page("d1", "Acme", role="Frontend")]
+    assert server.delete_discovered_job(company="Acme", role="Backend").startswith("❌")
+    notion.pages.update.assert_not_called()
