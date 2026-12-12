@@ -442,3 +442,31 @@ def test_landlock_launcher_ignores_a_planted_module(monkeypatch, tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert os.path.samefile(proc.stdout.strip(), local_compiler.__file__)
     assert not marker.exists()
+
+
+def test_check_setup_treats_template_placeholders_as_missing(monkeypatch):
+    # The values install.py copies from .env.example are not credentials.
+    monkeypatch.setenv("OVERLEAF_SESSION", "your_overleaf_session_cookie_here")
+    monkeypatch.setenv("OVERLEAF_PROJECT_ID", "your_overleaf_project_id_here")
+    assert main.check_setup() == (False, "CV backend: overleaf. Missing in .env: OVERLEAF_SESSION, OVERLEAF_PROJECT_ID")
+    with pytest.raises(ValueError, match="OVERLEAF_PROJECT_ID is missing"):
+        main.generate_cv("Dev", DOC, allow_path=False)
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_cli_help_prints_usage_without_compiling(flag, monkeypatch):
+    monkeypatch.setenv("CV_BACKEND", "overleaf")
+    proc = subprocess.run([sys.executable, "main.py", flag], cwd=str(ROOT),
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert proc.returncode == 0
+    assert proc.stdout.startswith("usage: python main.py ROLE")
+
+
+def test_cli_reports_errors_without_a_traceback(monkeypatch):
+    monkeypatch.setenv("CV_BACKEND", "overleaf")
+    monkeypatch.setenv("OVERLEAF_PROJECT_ID", "your_overleaf_project_id_here")
+    proc = subprocess.run([sys.executable, "main.py", "Dev", DOC], cwd=str(ROOT),
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert proc.returncode == 1
+    assert "ERROR: could not compile the CV: OVERLEAF_PROJECT_ID is missing" in proc.stderr
+    assert "Traceback" not in proc.stderr
