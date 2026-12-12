@@ -319,6 +319,10 @@ def check_cv_backend():
     if backend == "none":
         ok("CV generation is turned off. The CV MCP server is left out of the config below.")
         return
+    if backend not in ("overleaf", "local"):
+        warn("CV_BACKEND=%s is not one of overleaf, local, none. CVs won't compile until it is fixed in .env."
+             % backend)
+        return
     if backend != "local":
         info("CVs compile on Overleaf. Set CV_BACKEND=local in .env to compile them on this computer instead,")
         info("or CV_BACKEND=none to turn CV generation off.")
