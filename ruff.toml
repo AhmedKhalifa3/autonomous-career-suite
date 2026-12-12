@@ -1,0 +1,10 @@
+# Lint settings for the top-level files (install.py, scripts/). Each module folder has its
+# own pyproject.toml with the same rules, and ruff uses the closest config for every file,
+# so `ruff check .` from here lints the whole repository.
+target-version = "py310"
+line-length = 120
+extend-exclude = [".venv"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = ["E402", "E741"]

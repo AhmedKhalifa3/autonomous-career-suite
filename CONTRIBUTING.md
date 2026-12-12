@@ -4,31 +4,25 @@ Thanks for helping improve the Autonomous Career Suite. Bug reports, new job sou
 
 ## How the code is organised
 
-This repository is the umbrella. The code lives in four modules, each in its own repository and pulled in as a git submodule:
+Everything lives in this one repository. The code is split into four modules, each in its own folder with its own `requirements.txt`, tests and `.venv`:
 
-| Folder | Repository | What it does |
-| :--- | :--- | :--- |
-| `job-discovery-inbox/` | [job-discovery-inbox](https://github.com/AhmedKhalifa3/job-discovery-inbox) | Scout: searches ATS boards, scores postings against `profile.yaml`, pushes matches to Notion |
-| `career-dashboard-gui/` | [career-dashboard-gui](https://github.com/AhmedKhalifa3/career-dashboard-gui) | Career Cockpit desktop app (CustomTkinter) |
-| `notion-tracker-mcp/` | [notion-tracker-mcp](https://github.com/AhmedKhalifa3/notion-tracker-mcp) | MCP server for Claude Desktop and Cursor |
-| `overleaf-cv-agent/` | [overleaf-cv-agent](https://github.com/AhmedKhalifa3/overleaf-cv-agent) | Compiles a tailored LaTeX CV on Overleaf or locally (optional) |
+| Folder | What it does |
+| :--- | :--- |
+| `job-discovery-inbox/` | Scout: searches ATS boards, scores postings against `profile.yaml`, pushes matches to Notion |
+| `career-dashboard-gui/` | Career Cockpit desktop app (CustomTkinter) |
+| `notion-tracker-mcp/` | MCP server for Claude Desktop and Cursor |
+| `overleaf-cv-agent/` | Compiles a tailored LaTeX CV on Overleaf or locally (optional) |
 
-The umbrella repository holds the installer (`install.py`, `install.sh`, `install.ps1`), the shared `.env.example`, the setup script in `scripts/` and the docs.
+The top level holds the installer (`install.py`, `install.sh`, `install.ps1`), the shared `.env.example`, the setup script in `scripts/` and the docs.
 
-**Where to open your pull request:**
-
-- A change inside a module folder goes to **that module's repository**.
-- A change to the installer, docs or anything at the top level goes **here**.
-- After a module change is merged, the umbrella's submodule pointer is bumped in a separate small PR here.
-
-Issues can go here for anything, even if the fix ends up in a module.
+Every change, to a module or to the top level, is one pull request here. A change that touches two modules goes in the same pull request. The modules used to be separate repositories; those are archived and their full history is in this repository (`git log -- job-discovery-inbox/` shows it).
 
 ## Development setup
 
 You need Python 3.10 or newer and git.
 
 ```bash
-git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git
 cd autonomous-career-suite
 ./install.sh            # Windows: powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -40,11 +34,10 @@ cd job-discovery-inbox
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 ```
 
-To work on a module, fork its repository, then point the submodule at your fork:
+To send a change, fork this repository on GitHub, then push a branch to your fork:
 
 ```bash
-cd job-discovery-inbox
-git remote add fork https://github.com/<you>/job-discovery-inbox.git
+git remote add fork https://github.com/<you>/autonomous-career-suite.git
 git checkout -b my-change
 # ...edit, commit...
 git push fork my-change
@@ -55,7 +48,16 @@ For Notion, use a **test workspace or test databases**, never your real job sear
 ## Before you open a pull request
 
 - Keep the change focused: one fix or feature per PR.
-- Run the tests and linter if the repository has them, and add a test for new logic where you can.
+- Run the linter and tests of each module you touched, and add a test for new logic where you can:
+
+  ```bash
+  cd job-discovery-inbox
+  pip install -r requirements-dev.txt   # inside the module's .venv
+  ruff check .
+  python -m pytest -q
+  ```
+
+  CI runs the same checks for every module, plus the installer on macOS, Windows and Linux.
 - Check it still works on the OSes you can reach. The suite supports macOS, Windows and Linux, so use `pathlib` / `os.path` rather than hard-coded `/` paths, and open files with `encoding="utf-8"`.
 - If you change which Notion properties a module reads or writes, update [docs/NOTION_SETUP.md](docs/NOTION_SETUP.md) and `scripts/create_notion_databases.py` in the same change.
 - Update the README when behaviour or setup changes.

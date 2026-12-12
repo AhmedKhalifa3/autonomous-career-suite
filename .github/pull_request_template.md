@@ -4,11 +4,12 @@
 
 ## Which part does it touch?
 
-- [ ] Installer or top-level files (this repository)
-- [ ] Submodule pointer bump (the module change is already merged in its own repository)
+- [ ] `job-discovery-inbox/`
+- [ ] `career-dashboard-gui/`
+- [ ] `notion-tracker-mcp/`
+- [ ] `overleaf-cv-agent/`
+- [ ] Installer or other top-level files
 - [ ] Docs only
-
-<!-- Changes to code inside a module folder belong in that module's repository. See CONTRIBUTING.md. -->
 
 ## How did you test it?
 
@@ -16,6 +17,7 @@
 
 ## Checklist
 
+- [ ] `ruff check .` and `python -m pytest -q` pass in each module I touched
 - [ ] No API keys, Notion database IDs, cookies or personal data in the diff, screenshots or logs
 - [ ] README or docs updated if setup or behaviour changed
 - [ ] `docs/NOTION_SETUP.md` and `scripts/create_notion_databases.py` updated if Notion properties changed

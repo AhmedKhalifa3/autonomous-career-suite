@@ -1,0 +1,19 @@
+# Tooling config only. The scout still installs from requirements.txt.
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+# Start with the checks that catch real bugs (syntax errors, undefined names,
+# unused imports, common bug patterns) without forcing a reformat of the codebase.
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = [
+    "E402",  # imports follow the Python version check on purpose
+    "E741",  # short loop names like `l` are used throughout
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
