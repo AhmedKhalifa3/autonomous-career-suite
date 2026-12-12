@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 try:
     from dotenv import load_dotenv
     load_dotenv(PROJECT_ROOT / ".env")
-    # Also read the suite-wide .env when this repo is a submodule of autonomous-career-suite.
+    # Also read the suite-wide .env at the top of autonomous-career-suite.
     load_dotenv(PROJECT_ROOT.parent / ".env")
 except ImportError:
     pass

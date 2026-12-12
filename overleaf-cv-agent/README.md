@@ -1,5 +1,7 @@
 # 🚀 Overleaf CV Agent
 
+> This module is part of the [Autonomous Career Suite](../README.md) and lives in its `overleaf-cv-agent/` folder. The easiest setup is the suite's one-command installer; the steps below set up this module on its own.
+
 [![M8ven Score](https://m8ven.ai/badge/mcp/ahmedkhalifa3-overleaf-cv-agent-112ble?v=ebdbc289a289d8e6bd511d6c20e8ba5e)](https://m8ven.ai/mcp/ahmedkhalifa3-overleaf-cv-agent-112ble?s=readme)
 
 > Turn Claude, Cursor, Windsurf, or any AI into an autonomous CV tailoring agent that tailors your LaTeX resume to any job description and compiles ready-to-send PDFs in seconds, via Overleaf or on your own computer.
@@ -45,8 +47,8 @@
 ### 1. Clone & Set Up Python Environment
 
 ```bash
-git clone https://github.com/AhmedKhalifa3/overleaf-cv-agent.git
-cd overleaf-cv-agent
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git
+cd autonomous-career-suite/overleaf-cv-agent
 
 # Create and activate virtual environment (Python 3.10 or newer required)
 python3 -m venv .venv      # On Windows: py -3 -m venv .venv
@@ -325,7 +327,7 @@ overleaf-cv-agent/
 
 ## 🔗 Pair with Notion Job Tracker MCP
 
-Supercharge your workflow by pairing **Overleaf CV Agent** with [Notion Job Tracker MCP](https://github.com/AhmedKhalifa3/notion-tracker-mcp):
+Supercharge your workflow by pairing **Overleaf CV Agent** with [Notion Job Tracker MCP](../notion-tracker-mcp/README.md):
 1. **Compile:** Overleaf CV Agent compiles your tailored PDF resume in seconds.
 2. **Auto-Log & Upload:** Notion Job Tracker automatically creates a card in your Notion applications board, categorizes the role, and uploads the generated PDF directly into the `CV` column.
 3. **Track & Prep:** Calculate response rates, get stale application alerts, draft follow-up messages, and generate custom interview cheat sheets from your saved history.

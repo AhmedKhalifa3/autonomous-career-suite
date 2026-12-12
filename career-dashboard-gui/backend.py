@@ -661,8 +661,8 @@ def run_scout_process(
     if not os.path.exists(scout_script):
         if log_callback:
             log_callback(f"❌ scout.py not found at: {scout_script}\n")
-            log_callback("💡 To run the automated job scraper, clone job-discovery-inbox alongside this project:\n")
-            log_callback("   git clone https://github.com/AhmedKhalifa3/job-discovery-inbox.git\n")
+            log_callback("💡 The job scraper ships with the Autonomous Career Suite, next to this folder:\n")
+            log_callback("   git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git\n")
             log_callback("   or set SCOUT_PROJECT_PATH in your .env file.\n\n")
         return 1
 

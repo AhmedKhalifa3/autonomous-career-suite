@@ -1,5 +1,7 @@
 # 💼 Career Cockpit — Autonomous Job Scout & Notion GUI Dashboard
 
+> This module is part of the [Autonomous Career Suite](../README.md) and lives in its `career-dashboard-gui/` folder. The easiest setup is the suite's one-command installer; the steps below set up this module on its own.
+
 > **A modern, dark-mode desktop GUI built with Python and CustomTkinter to control your autonomous job discovery scraper, triage incoming leads, and manage your Notion Discovery Inbox with one-click actions.**
 
 ---
@@ -57,14 +59,14 @@
 
 Career Cockpit is designed with a **flexible, loosely-coupled architecture**:
 
-* **Standalone Notion Triage Mode:** If you only need to inspect, search, filter, and triage your Notion Discovery Inbox or advance application stages in your Kanban tracker, you **only need this repository** and your `.env` Notion credentials.
-* **Autonomous Scraping & Profile Tuning Mode:** To run the scraper directly from the GUI (**`▶ Run Job Scout`**) or edit your candidate criteria (**`⚙️ Profile`**), the companion engine [**`job-discovery-inbox`**](https://github.com/AhmedKhalifa3/job-discovery-inbox) is required.
+* **Standalone Notion Triage Mode:** If you only need to inspect, search, filter, and triage your Notion Discovery Inbox or advance application stages in your Kanban tracker, you **only need this folder** and your `.env` Notion credentials.
+* **Autonomous Scraping & Profile Tuning Mode:** To run the scraper directly from the GUI (**`▶ Run Job Scout`**) or edit your candidate criteria (**`⚙️ Profile`**), the companion engine [**`job-discovery-inbox`**](../job-discovery-inbox/README.md) is required. It sits next to this folder in the suite.
 
-### Recommended Workspace Layout
+### Folder Layout
 
 ```text
-Projects/Personal/
-├── career-dashboard-gui/              # 💼 Desktop GUI Application (This Repository)
+autonomous-career-suite/
+├── career-dashboard-gui/              # 💼 Desktop GUI Application (this folder)
 │   ├── app.py                         # Main CustomTkinter UI (navigation, cards, pagination, modals)
 │   ├── backend.py                     # Notion Client API, scout subprocess controller, data sync
 │   ├── run.sh                         # Desktop launcher script (activates .venv and launches app)
@@ -76,7 +78,7 @@ Projects/Personal/
 │   └── assets/
 │       └── icon.png                   # Application icon for dock, window, and desktop launcher
 │
-└── job-discovery-inbox/               # 🔎 Scraper & Candidate Engine (Companion Repository)
+└── job-discovery-inbox/               # 🔎 Scraper & Candidate Engine (sibling folder)
     ├── scout.py                       # Autonomous search engine (ATS dorks & API feeds)
     ├── profile.yaml                   # Candidate criteria (roles, skills, locations, negative keywords)
     ├── config.py                      # Search queries, domain filters, and platform configs
@@ -85,34 +87,26 @@ Projects/Personal/
     └── .venv/                         # Scraper virtual environment
 ```
 
-### How to Clone with the Scraper Engine
+### Getting the Scraper Engine
 
-> [!TIP]
-> **Option A (Recommended — All 4 Suite Tools):**  
-> Clone the master umbrella repository [**`autonomous-career-suite`**](https://github.com/AhmedKhalifa3/autonomous-career-suite), which automatically clones the GUI, scraper, FastMCP server, and Overleaf resume compiler side-by-side:
-> ```bash
-> git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git
-> cd autonomous-career-suite && ./quickstart.sh
-> ```
+Clone the [Autonomous Career Suite](../README.md). It contains the GUI, the scraper, the FastMCP server and the CV compiler side by side:
 
-> **Option B (Manual Side-by-Side Clone):**  
-> Clone both repositories into the same folder:
-> ```bash
-> git clone https://github.com/AhmedKhalifa3/career-dashboard-gui.git
-> git clone https://github.com/AhmedKhalifa3/job-discovery-inbox.git
-> ```
+```bash
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git
+cd autonomous-career-suite && ./install.sh
+```
 
-> **Option C (Custom Folder or Subfolder):**  
-> If you place `job-discovery-inbox` inside `career-dashboard-gui/` or any custom path, set `SCOUT_PROJECT_PATH` in `.env`:
-> ```env
-> SCOUT_PROJECT_PATH=/path/to/job-discovery-inbox
-> ```
+If you keep `job-discovery-inbox` somewhere else, set `SCOUT_PROJECT_PATH` in `.env`:
+
+```env
+SCOUT_PROJECT_PATH=/path/to/job-discovery-inbox
+```
 
 ---
 
 ## ⚡ Quickstart & Installation
 
-> **Easiest path:** clone the full [Autonomous Career Suite](https://github.com/AhmedKhalifa3/autonomous-career-suite) and run its one-command installer. It sets up this app, the scraper, and a launcher on macOS, Windows, or Linux.
+> **Easiest path:** run the one-command installer of the [Autonomous Career Suite](../README.md). It sets up this app, the scraper, and a launcher on macOS, Windows, or Linux.
 
 ### 1. Prerequisites
 

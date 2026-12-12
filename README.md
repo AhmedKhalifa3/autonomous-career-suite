@@ -60,12 +60,12 @@ The **Autonomous Career Suite** completely automates this lifecycle by linking f
 
 ## 📦 The 4 Pillars
 
-| Component | Repository | Description | Key Technologies |
+| Component | Folder | Description | Key Technologies |
 | :--- | :--- | :--- | :--- |
-| **1. Job Discovery Inbox** | [`job-discovery-inbox`](https://github.com/AhmedKhalifa3/job-discovery-inbox) | Autonomous ATS scraper & dynamic scoring engine scanning unlisted job boards and ATS APIs. | `Python`, `ddgs`, `PyYAML`, `requests`, `Notion API` |
-| **2. Career Cockpit GUI** | [`career-dashboard-gui`](https://github.com/AhmedKhalifa3/career-dashboard-gui) | Native desktop mission control for rapid manual lead triage, one-click promotion, live scout runs, and profile editing. | `Python`, `CustomTkinter`, `notion-client`, `Dark Theme` |
-| **3. Notion Tracker MCP** | [`notion-tracker-mcp`](https://github.com/AhmedKhalifa3/notion-tracker-mcp) | Model Context Protocol server exposing Notion databases to Claude Desktop & Cursor with full job description body archiving. | `Python`, `FastMCP`, `notion-client`, `mcp` |
-| **4. Overleaf CV Agent** | [`overleaf-cv-agent`](https://github.com/AhmedKhalifa3/overleaf-cv-agent) | Compiles tailored 1-page LaTeX resumes on Overleaf or locally with a TeX engine (`CV_BACKEND`). | `Python`, `httpx`, `BeautifulSoup4`, `LaTeX`, `CLSI` |
+| **1. Job Discovery Inbox** | [`job-discovery-inbox/`](job-discovery-inbox) | Autonomous ATS scraper & dynamic scoring engine scanning unlisted job boards and ATS APIs. | `Python`, `ddgs`, `PyYAML`, `requests`, `Notion API` |
+| **2. Career Cockpit GUI** | [`career-dashboard-gui/`](career-dashboard-gui) | Native desktop mission control for rapid manual lead triage, one-click promotion, live scout runs, and profile editing. | `Python`, `CustomTkinter`, `notion-client`, `Dark Theme` |
+| **3. Notion Tracker MCP** | [`notion-tracker-mcp/`](notion-tracker-mcp) | Model Context Protocol server exposing Notion databases to Claude Desktop & Cursor with full job description body archiving. | `Python`, `FastMCP`, `notion-client`, `mcp` |
+| **4. Overleaf CV Agent** | [`overleaf-cv-agent/`](overleaf-cv-agent) | Compiles tailored 1-page LaTeX resumes on Overleaf or locally with a TeX engine (`CV_BACKEND`). | `Python`, `httpx`, `BeautifulSoup4`, `LaTeX`, `CLSI` |
 
 ---
 
@@ -103,25 +103,25 @@ Works on **macOS, Windows, and Linux**. You need **Python 3.10 or newer** and **
 **macOS / Linux**
 
 ```bash
-git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git && cd autonomous-career-suite && ./install.sh
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git && cd autonomous-career-suite && ./install.sh
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git; cd autonomous-career-suite; powershell -ExecutionPolicy Bypass -File .\install.ps1
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git; cd autonomous-career-suite; powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 The installer:
 
 1. Finds a Python 3.10+ on your machine (set `PYTHON=/path/to/python` to pick one yourself).
-2. Fetches the 4 module submodules if they are missing.
+2. Checks that the 4 module folders are present.
 3. Creates a separate `.venv` in each module and installs its requirements. A `.venv` built with an older Python is rebuilt automatically.
 4. Creates `.env` and `job-discovery-inbox/profile.yaml` from their templates (existing files are never overwritten).
 5. Adds a **Career Cockpit** launcher: an app in `~/Applications` on macOS, a Start Menu shortcut on Windows, an app-menu entry on Linux.
 6. Prints the Claude Desktop / Cursor MCP config with the correct paths for your machine.
 
-It is safe to run again at any time, for example after `git pull --recurse-submodules`. Options:
+It is safe to run again at any time, for example after `git pull`. Options:
 
 ```bash
 ./install.sh --only job-discovery-inbox notion-tracker-mcp   # set up some modules only
@@ -130,6 +130,20 @@ It is safe to run again at any time, for example after `git pull --recurse-submo
 ```
 
 (`quickstart.sh` still works and runs `install.sh`.)
+
+### Updating from a submodule checkout
+
+Until December 2026 the four modules were separate repositories pulled in as git submodules. They now live directly in this repository, with their full history. `git pull` can't turn an old submodule checkout into the new layout, so make a fresh clone instead:
+
+```bash
+mv autonomous-career-suite autonomous-career-suite-old
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git
+cp autonomous-career-suite-old/.env autonomous-career-suite/
+cp autonomous-career-suite-old/job-discovery-inbox/profile.yaml autonomous-career-suite/job-discovery-inbox/
+cd autonomous-career-suite && ./install.sh
+```
+
+If you clone to the same path as before, the MCP paths in your Claude Desktop config stay the same. Otherwise, replace them with the block the installer prints. Delete the old folder once everything works.
 
 ---
 
@@ -164,7 +178,7 @@ Fill in your credentials in the `.env` file the installer created at the suite r
 | `local` | The CV compiles on this computer, with no Overleaf account. Needs a TeX engine: `brew install --cask basictex` then `sudo tlmgr install enumitem titlesec` (macOS), `winget install MiKTeX.MiKTeX` (Windows), `sudo apt install texlive-latex-extra` (Linux). Run the installer again afterwards and it confirms the engine was found. |
 | `none` | No CV generation. The installer leaves the CV MCP server out of the config it prints. |
 
-Details are in the [overleaf-cv-agent README](https://github.com/AhmedKhalifa3/overleaf-cv-agent#-choose-where-cvs-compile-cv_backend).
+Details are in the [overleaf-cv-agent README](overleaf-cv-agent/README.md#-choose-where-cvs-compile-cv_backend).
 
 Then tune your search in `job-discovery-inbox/profile.yaml`.
 
@@ -260,7 +274,7 @@ Choose between rapid desktop triage or full autonomous AI conversation:
 
 ## 🤝 Contributing
 
-Contributions are welcome, from bug reports to new job sources. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for how the umbrella repository and its four module repositories fit together, how to set up a dev environment, and where to send your pull request.
+Contributions are welcome, from bug reports to new job sources. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for how the four modules in this repository fit together, how to set up a dev environment, and where to send your pull request.
 
 ---
 

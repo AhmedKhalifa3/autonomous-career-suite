@@ -1,5 +1,7 @@
 # 🕵️ Job Scout: Autonomous Job Discovery & Ingestion Engine
 
+> This module is part of the [Autonomous Career Suite](../README.md) and lives in its `job-discovery-inbox/` folder. The easiest setup is the suite's one-command installer; the steps below set up this module on its own.
+
 > An autonomous, open-source job discovery engine that continuously hunts for newly posted roles across modern ATS platforms (Greenhouse, Lever, Ashby, Personio, Workday) and developer job APIs, scores them against your custom profile, and syncs them directly into your Notion workspace.
 
 ---
@@ -12,7 +14,7 @@
 * 🌐 **Direct Tech Job Feeds:** Ingests freshly published engineering postings from developer APIs (Arbeitnow, Jobicy) alongside search dorks.
 * ⚡ **Zero-Duplicate Memory:** Maintains a local persistent cache (`seen_jobs.json`) to guarantee you never get alerted for the same posting twice.
 * 📥 **Native Notion Sync:** Seamlessly syncs new leads into a dedicated **Job Discovery Inbox** Notion database with mapped fields (Company, Role, URL, Score, Category, Notes, Status).
-* 🤖 **Pairs with AI Career Pipeline:** Designed to connect directly with [notion-tracker-mcp](https://github.com/AhmedKhalifa3/notion-tracker-mcp) and [overleaf-cv-agent](https://github.com/AhmedKhalifa3/overleaf-cv-agent) for automated CV tailoring and application tracking.
+* 🤖 **Pairs with AI Career Pipeline:** Designed to connect directly with [notion-tracker-mcp](../notion-tracker-mcp/README.md) and [overleaf-cv-agent](../overleaf-cv-agent/README.md) for automated CV tailoring and application tracking.
 
 ---
 
@@ -49,8 +51,8 @@
 ### 1. Installation
 
 ```bash
-git clone https://github.com/AhmedKhalifa3/job-discovery-inbox.git
-cd job-discovery-inbox
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git
+cd autonomous-career-suite/job-discovery-inbox
 
 # Create and activate virtual environment (Python 3.10 or newer required)
 python3 -m venv .venv      # On Windows: py -3 -m venv .venv
@@ -177,7 +179,7 @@ Job Scout works 100% locally out-of-the-box (saving to `discovered_jobs.md` and 
 
 ## 🔗 Connecting with Notion Tracker MCP & AI Agents
 
-If you use [Notion Job Tracker MCP](https://github.com/AhmedKhalifa3/notion-tracker-mcp) with Claude Desktop, Cursor, or Antigravity, you can connect your **Job Discovery Inbox** directly into your AI assistant.
+If you use [Notion Job Tracker MCP](../notion-tracker-mcp/README.md) with Claude Desktop, Cursor, or Antigravity, you can connect your **Job Discovery Inbox** directly into your AI assistant.
 
 ### 1. Link the Database in `notion-tracker-mcp`
 In your `notion-tracker-mcp/.env` file, add the same discovery database ID:
@@ -199,7 +201,7 @@ Once configured, your AI assistant gains access to these dedicated tools:
 * **Trigger a Live Scan:**
   > *"Claude, run the Job Scout for the past 24 hours in the 'all' category."*
 * **End-to-End Apply with Overleaf:**
-  > *"Take the top match from my Discovery Inbox, tailor my LaTeX CV using [Overleaf CV Agent](https://github.com/AhmedKhalifa3/overleaf-cv-agent), upload the compiled PDF to my Job Applications Tracker as Applied, and mark the lead in my Discovery Inbox as Approved."*
+  > *"Take the top match from my Discovery Inbox, tailor my LaTeX CV using [Overleaf CV Agent](../overleaf-cv-agent/README.md), upload the compiled PDF to my Job Applications Tracker as Applied, and mark the lead in my Discovery Inbox as Approved."*
 
 ---
 

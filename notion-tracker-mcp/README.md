@@ -1,5 +1,7 @@
 # Notion Job Tracker MCP Server 💼
 
+> This module is part of the [Autonomous Career Suite](../README.md) and lives in its `notion-tracker-mcp/` folder. The easiest setup is the suite's one-command installer; the steps below set up this module on its own.
+
 > An intelligent, autonomous Model Context Protocol (MCP) server that connects your AI assistant (Claude Desktop, Cursor, Antigravity) to Notion to scout fresh job leads, track applications, upload tailored CVs, compute pipeline analytics, draft recruiter follow-ups, and generate pre-interview cheat sheets.
 
 ---
@@ -31,8 +33,8 @@
 ## 🔗 The Complete Autonomous Career Pipeline
 
 This MCP server serves as the central cockpit connecting your discovery tools and CV compiler. Pair it with:
-* 🕵️ **[Job Discovery Inbox](https://github.com/AhmedKhalifa3/job-discovery-inbox)** — Autonomous ATS discovery engine (Greenhouse, Lever, Ashby, Personio) that finds and feeds fresh unlisted leads into your Notion Discovery Inbox.
-* 🚀 **[Overleaf CV Agent](https://github.com/AhmedKhalifa3/overleaf-cv-agent)** — Autonomous LaTeX resume tailoring & headless cloud compiler.
+* 🕵️ **[Job Discovery Inbox](../job-discovery-inbox/README.md)** — Autonomous ATS discovery engine (Greenhouse, Lever, Ashby, Personio) that finds and feeds fresh unlisted leads into your Notion Discovery Inbox.
+* 🚀 **[Overleaf CV Agent](../overleaf-cv-agent/README.md)** — Autonomous LaTeX resume tailoring & headless cloud compiler.
 
 ```text
 ┌────────────────────────────────────────────────────────┐
@@ -73,8 +75,8 @@ This MCP server serves as the central cockpit connecting your discovery tools an
 Requires **Python 3.10 or newer** (the `mcp` library does not support older versions; macOS ships 3.9, so install a newer one with `brew install python@3.12` or from [python.org](https://www.python.org/downloads/)).
 
 ```bash
-git clone https://github.com/AhmedKhalifa3/notion-tracker-mcp.git
-cd notion-tracker-mcp
+git clone https://github.com/AhmedKhalifa3/autonomous-career-suite.git
+cd autonomous-career-suite/notion-tracker-mcp
 
 # Create virtual environment
 python3 -m venv .venv      # On Windows: py -3 -m venv .venv
