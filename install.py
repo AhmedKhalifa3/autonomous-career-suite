@@ -281,9 +281,35 @@ def env_value(key, default=""):
     return os.environ.get(key) or value
 
 
+_CV_BACKEND = []
+
+
 def cv_backend():
-    # Same normalisation as overleaf-cv-agent's get_backend().
-    return (env_value("CV_BACKEND").strip().strip("'\"").strip() or "overleaf").lower()
+    """The CV backend exactly as the CV module will see it.
+
+    Asks the module itself (its get_backend() after its own .env loading), so .env precedence,
+    variable interpolation and normalisation all match. Falls back to reading .env directly
+    when the module's .venv isn't there.
+    """
+    if _CV_BACKEND:
+        return _CV_BACKEND[0]
+    d = os.path.join(ROOT, "overleaf-cv-agent")
+    backend = None
+    if os.path.isfile(venv_python(d)):
+        try:
+            out = subprocess.run(
+                [venv_python(d), "-c", "import main; print(main.get_backend())"],
+                cwd=d, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            )
+            if out.returncode == 0:
+                backend = out.stdout.decode("utf-8", "replace").strip().splitlines()[-1]
+        except (OSError, IndexError):
+            backend = None
+    if not backend:
+        # Same normalisation as overleaf-cv-agent's get_backend().
+        backend = (env_value("CV_BACKEND").strip().strip("'\"").strip() or "overleaf").lower()
+    _CV_BACKEND.append(backend)
+    return backend
 
 
 def check_cv_backend():
