@@ -1,0 +1,100 @@
+# ==============================================================================
+# Job Scout: Candidate Search Profile (Example Template)
+# Copy this file to 'profile.yaml' and customize with your own targets.
+# ==============================================================================
+
+# Target Job Roles (Roles you are hunting for)
+target_roles:
+  - "Software Engineer"
+  - "Backend Engineer"
+  - "Full Stack Developer"
+  - "AI Engineer"
+
+# Core Skills & Tech Stack (Matches will boost ranking score)
+skills:
+  - "Python"
+  - "FastAPI"
+  - "Docker"
+  - "PostgreSQL"
+  - "REST API"
+
+# Contract / Seniority Types to Boost (Optional, e.g. "Junior", "Working Student", "Intern")
+contract_types:
+  - "Junior"
+  - "Associate"
+
+# Desired Locations & Work Styles
+locations:
+  - "Remote"
+  - "Europe"
+  - "Germany"
+  - "United States"
+
+# Target Companies & Career Websites to Track Specially (Optional)
+# Accepts career site domains (e.g. 'jobs.siemens.com', 'bmwgroup.jobs') or company names (e.g. 'Siemens', 'Celonis')
+# Postings from these sites will be scraped directly and awarded a +3 priority score boost.
+target_companies:
+  - "jobs.siemens.com"
+  - "bmwgroup.jobs"
+  - "careers.fraunhofer.de"
+
+# Disallow jobs that require languages you do not speak fluently (Optional)
+# Automatically compiles requirement patterns (e.g. fluent, mandatory, C1/C2)
+# Supported: German, French, Spanish, Italian, Dutch, Japanese, or any language name.
+excluded_language_requirements:
+  - "German"
+
+# Exclusion Keywords (Immediate disqualification filter across title & description)
+negative_keywords:
+  - "staff"
+  - "principal"
+  - "director"
+  - "head of"
+  - "vp"
+  - "8+ years"
+  - "10+ years"
+  - "sales"
+  - "marketing"
+  - "recruiting"
+  - "hr"
+
+# Title-Only Exclusion Keywords (Disqualifies ONLY if found in the job title)
+# Great for seniority or role titles you want to avoid without excluding descriptions that merely mention them.
+negative_title_keywords:
+  - "senior"
+  - "sr."
+  - "lead"
+  - "manager"
+  - "architect"
+  - "architekt"
+  - "teamleiter"
+  - "leiter"
+  - "design"
+  - "designer"
+  - "hire"
+  - "freelance"
+
+# ATS Platforms & Portals to Hunt On
+# Supports shortcuts: greenhouse, lever, ashby, personio, workday, smartrecruiters, wttj, twitter, stellenwerk
+# OR any direct custom portal/domain (e.g. 'join.com', 'stellenwerk.de/erlangen-nuernberg', 'builtin.com')
+ats_platforms:
+  - "greenhouse"
+  - "lever"
+  - "ashby"
+  - "personio"
+  - "workday"
+  - "wttj"
+
+# Custom Domains to Whitelist (Optional)
+# Any domain specified here, in target_companies, or in custom_queries is automatically whitelisted.
+allowed_domains: []
+
+# Custom Domains to Blacklist (Optional)
+# Overrides/extends default blocked domains (aggregators, social media, ads)
+blocked_domains: []
+
+# Direct Job APIs to Include (e.g. Arbeitnow, Jobicy, Remotive)
+include_api_feeds: true
+
+# Optional: Add any manual Google / DuckDuckGo search dorks directly
+custom_queries: []
