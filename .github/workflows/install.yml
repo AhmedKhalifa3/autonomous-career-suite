@@ -16,11 +16,11 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.10", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
 
@@ -69,11 +69,10 @@ jobs:
   too-old-python:
     name: Rejects Python 3.9
     runs-on: ubuntu-latest
+    # setup-python no longer ships 3.9 for current Ubuntu runners, so use the official image.
+    container: python:3.9-slim
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
+      - uses: actions/checkout@v5
       - name: install.py exits with a clear error
         run: |
           if python install.py > out.txt 2>&1; then cat out.txt; echo "should have failed"; exit 1; fi
