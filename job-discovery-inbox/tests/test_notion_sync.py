@@ -175,3 +175,18 @@ def test_get_all_job_urls_follows_pagination(notion):
     notion["post_responses"] = [page(["https://a.test", None], True, "c2"), page(["https://b.test"], False)]
     assert _syncer().get_all_job_urls() == {"https://a.test", "https://b.test"}
     assert notion["posts"][1][1]["start_cursor"] == "c2"
+
+
+def test_get_all_job_urls_strict_raises_on_a_failed_page(notion):
+    ok = _response(payload={"results": [{"properties": {"Job URL": {"url": "https://a.test"}}}],
+                            "has_more": True, "next_cursor": "c2"})
+    notion["post_responses"] = [ok, _response(status=502)]
+    with pytest.raises(RuntimeError, match="502"):
+        _syncer().get_all_job_urls(strict=True)
+
+
+def test_get_all_job_urls_lenient_returns_partial_results(notion):
+    ok = _response(payload={"results": [{"properties": {"Job URL": {"url": "https://a.test"}}}],
+                            "has_more": True, "next_cursor": "c2"})
+    notion["post_responses"] = [ok, _response(status=502)]
+    assert _syncer().get_all_job_urls() == {"https://a.test"}

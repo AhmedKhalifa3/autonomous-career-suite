@@ -8,7 +8,7 @@
 
 ## 🌟 Key Features
 
-* 🚀 **Scout Controller**: Trigger fresh ATS scrapers (`24h`, `week`, `any`) across specific categories (`all`, `werkstudent`, `backend`, `ai_agent`, etc.) directly from the GUI with Force Rescan controls.
+* 🚀 **Scout Controller**: Trigger fresh ATS scrapers (`24h`, `week`, `any`) for every role in your profile directly from the GUI with Force Rescan controls.
 * ⚡ **High-Performance Architecture**:
   * **Ultra-Fast Paginated Rendering**: Renders 15 cards per page in <25ms, eliminating Tkinter UI lag and widget overload.
   * **Debounced Search (220ms)**: Smooth, instant typing with zero UI freezing or stuttering.

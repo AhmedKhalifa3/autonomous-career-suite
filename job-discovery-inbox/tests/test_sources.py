@@ -235,7 +235,7 @@ def test_run_scout_pushes_to_notion_when_asked(offline_feeds, profile, monkeypat
         def is_configured(self):
             return True
 
-        def get_all_job_urls(self):
+        def get_all_job_urls(self, strict=False):
             return set()
 
         def push_job(self, job):
@@ -243,5 +243,112 @@ def test_run_scout_pushes_to_notion_when_asked(offline_feeds, profile, monkeypat
             return True
 
     monkeypatch.setattr(scout, "NotionJobSyncer", FakeSyncer)
+    scout.run_scout(["all_roles"], profile_data=profile, queries_dict={"all_roles": []}, push_to_notion=True)
+    assert pushed == ["Acme"]
+
+
+def test_search_duckduckgo_can_report_rate_limits(fake_ddgs, monkeypatch):
+    monkeypatch.setattr(scout.time, "sleep", lambda s: None)
+
+    class Limited:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def text(self, query, **kwargs):
+            raise RuntimeError("202 Ratelimit")
+
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=Limited))
+    assert scout.search_duckduckgo("q") == []
+    with pytest.raises(scout.SearchRateLimited):
+        scout.search_duckduckgo("q", raise_on_rate_limit=True)
+
+
+def test_run_scout_stops_searching_after_three_rate_limits(offline_feeds, profile, monkeypatch):
+    calls = []
+
+    def limited(query, **kwargs):
+        calls.append(query)
+        raise scout.SearchRateLimited("202 Ratelimit")
+
+    monkeypatch.setattr(scout, "search_duckduckgo", limited)
+    scout.run_scout(["all_roles"], profile_data=profile, include_apis=False,
+                    queries_dict={"all_roles": [f"q{i}" for i in range(10)]})
+    assert calls == ["q0", "q1", "q2"]
+
+
+def test_run_scout_push_retries_pending_local_leads(offline_feeds, profile, monkeypatch, tmp_path):
+    waiting = _api_job(company="Waiting", url="https://jobicy.com/jobs/waiting", score=5)
+    synced = _api_job(company="Synced", url="https://jobicy.com/jobs/synced", score=5)
+    (tmp_path / "discovered_jobs.json").write_text(json.dumps([waiting, synced]))
+    pushed = []
+
+    class FakeSyncer:
+        def is_configured(self):
+            return True
+
+        def get_all_job_urls(self, strict=False):
+            return {"https://jobicy.com/jobs/synced"}
+
+        def push_job(self, job):
+            pushed.append(job["company"])
+            return True
+
+    monkeypatch.setattr(scout, "NotionJobSyncer", FakeSyncer)
+    scout.run_scout(["all_roles"], profile_data=profile, queries_dict={"all_roles": []}, push_to_notion=True)
+    assert pushed == ["Waiting"]
+    left = json.loads((tmp_path / "discovered_jobs.json").read_text())
+    assert [j["company"] for j in left] == ["Synced"]
+
+
+@pytest.mark.parametrize("first_error, timelimit", [("No results found", "w"), (None, "d")])
+def test_rate_limits_in_fallback_searches_are_reported(monkeypatch, first_error, timelimit):
+    monkeypatch.setattr(scout.time, "sleep", lambda s: None)
+    calls = []
+
+    class Limited:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def text(self, query, **kwargs):
+            calls.append(kwargs.get("timelimit"))
+            if len(calls) == 1:
+                if first_error:
+                    raise RuntimeError(first_error)
+                return []
+            raise RuntimeError("202 Ratelimit")
+
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=Limited))
+    with pytest.raises(scout.SearchRateLimited):
+        scout.search_duckduckgo('site:jobs.lever.co "x"', timelimit=timelimit, raise_on_rate_limit=True)
+
+
+def test_run_scout_push_does_not_retry_old_leads_when_notion_lookup_fails(
+    offline_feeds, profile, monkeypatch, tmp_path
+):
+    old = _api_job(company="Old", url="https://jobicy.com/jobs/old", score=5)
+    (tmp_path / "discovered_jobs.json").write_text(json.dumps([old]))
+    offline_feeds["jobicy"] = [_api_job()]
+    pushed = []
+
+    class FailingLookup:
+        def is_configured(self):
+            return True
+
+        def get_all_job_urls(self, strict=False):
+            if strict:
+                raise RuntimeError("HTTP 502")
+            return set()
+
+        def push_job(self, job):
+            pushed.append(job["company"])
+            return True
+
+    monkeypatch.setattr(scout, "NotionJobSyncer", FailingLookup)
     scout.run_scout(["all_roles"], profile_data=profile, queries_dict={"all_roles": []}, push_to_notion=True)
     assert pushed == ["Acme"]

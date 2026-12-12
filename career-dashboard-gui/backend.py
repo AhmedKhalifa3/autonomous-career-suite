@@ -74,6 +74,14 @@ _SCHEMA_CACHE: Dict[str, Any] = {}
 _ACTIVE_SCOUT_PROC: Optional[subprocess.Popen] = None
 _SCOUT_LOCK = threading.Lock()
 _STOP_REQUESTED = threading.Event()
+# Serializes this app's read-modify-write changes to discovered_jobs.json (remove, push).
+_INBOX_LOCK = threading.Lock()
+
+
+def scout_is_running() -> bool:
+    """True while a scout run started from this app is writing the local inbox."""
+    with _SCOUT_LOCK:
+        return _ACTIVE_SCOUT_PROC is not None and _ACTIVE_SCOUT_PROC.poll() is None
 
 def get_notion_client() -> Client:
     api_key = os.getenv("NOTION_API_KEY", NOTION_API_KEY)
@@ -199,7 +207,10 @@ def _get_page_prop_text(page: Dict[str, Any], prop_name: Optional[str]) -> str:
         return d.get("start", "") if d else ""
     return ""
 
-def query_pages(client: Client, db_id: str, query_filter: Optional[Dict[str, Any]] = None, max_results: int = 150) -> List[Dict[str, Any]]:
+def query_pages(
+    client: Client, db_id: str, query_filter: Optional[Dict[str, Any]] = None, max_results: Optional[int] = None
+) -> List[Dict[str, Any]]:
+    """Every page matching query_filter, following Notion's pagination. max_results stops early."""
     schema = inspect_database_schema(client, db_id)
     ds_id = schema.get("data_source_id")
 
@@ -207,7 +218,7 @@ def query_pages(client: Client, db_id: str, query_filter: Optional[Dict[str, Any
     has_more = True
     start_cursor = None
 
-    while has_more and len(results) < max_results:
+    while has_more and (max_results is None or len(results) < max_results):
         kwargs: Dict[str, Any] = {}
         if query_filter:
             kwargs["filter"] = query_filter
@@ -245,7 +256,7 @@ def query_pages(client: Client, db_id: str, query_filter: Optional[Dict[str, Any
                 raise e
             break
 
-    return results
+    return results if max_results is None else results[:max_results]
 
 def fetch_discovered_leads(status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
     client = get_notion_client()
@@ -262,7 +273,7 @@ def fetch_discovered_leads(status_filter: Optional[str] = None) -> List[Dict[str
                 status_type: {"equals": status_filter}
             }
 
-    raw_pages = query_pages(client, db_id, query_filter=query_filter, max_results=200)
+    raw_pages = query_pages(client, db_id, query_filter=query_filter)
 
     leads = []
     for p in raw_pages:
@@ -321,7 +332,7 @@ def clean_dismissed_leads(progress_callback: Optional[Callable[[int, int], None]
         status_type: {"equals": "Dismissed"}
     }
 
-    pages = query_pages(client, db_id, query_filter=query_filter, max_results=300)
+    pages = query_pages(client, db_id, query_filter=query_filter)
     total = len(pages)
     cleaned = 0
 
@@ -354,7 +365,7 @@ def fetch_active_applications(status_filter: Optional[str] = None) -> List[Dict[
                 status_type: {"equals": status_filter}
             }
 
-    raw_pages = query_pages(client, db_id, query_filter=query_filter, max_results=150)
+    raw_pages = query_pages(client, db_id, query_filter=query_filter)
     apps = []
     for p in raw_pages:
         props = p.get("properties", {})
@@ -513,6 +524,35 @@ def load_local_discovered_jobs() -> List[Dict[str, Any]]:
         pass
     return []
 
+def remove_local_lead(url: str) -> bool:
+    """Removes a lead from the local inbox (discovered_jobs.json) so it doesn't come back.
+
+    Refused (returns False) while a scout run is going, since the scout rewrites the file
+    when it finishes and would bring the lead back.
+    """
+    if scout_is_running():
+        return False
+    with _INBOX_LOCK:
+        return _remove_local_lead_locked(url)
+
+
+def _remove_local_lead_locked(url: str) -> bool:
+    json_path = os.path.join(DEFAULT_SCOUT_DIR, "discovered_jobs.json")
+    if not os.path.exists(json_path):
+        return True
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, list):
+            return False
+        remaining = [j for j in data if not (isinstance(j, dict) and j.get("url") == url)]
+        if len(remaining) != len(data):
+            with open(json_path, "w", encoding="utf-8") as f:
+                json.dump(remaining, f, indent=2)
+        return True
+    except Exception:
+        return False
+
 def push_single_lead_to_notion(lead: Dict[str, Any]) -> bool:
     """Pushes a single local job lead to the Notion Discovery Inbox database."""
     client = get_notion_client()
@@ -607,16 +647,24 @@ def push_leads_to_notion(leads: List[Dict[str, Any]], progress_callback: Optiona
 
         disc_path = os.path.join(DEFAULT_SCOUT_DIR, "discovered_jobs.json")
         try:
-            if os.path.exists(disc_path):
-                with open(disc_path, "r", encoding="utf-8") as f:
-                    disc_list = json.load(f)
-                remaining = [j for j in disc_list if j.get("url") not in pushed_urls]
-                with open(disc_path, "w", encoding="utf-8") as f:
-                    json.dump(remaining, f, indent=2)
+            with _INBOX_LOCK:
+                _drop_urls_from_inbox(disc_path, pushed_urls)
         except Exception:
             pass
 
     return success_count
+
+
+def _drop_urls_from_inbox(disc_path: str, urls: set) -> None:
+    """Rewrites discovered_jobs.json without urls, reading it fresh. Call with _INBOX_LOCK held."""
+    if not os.path.exists(disc_path):
+        return
+    with open(disc_path, "r", encoding="utf-8") as f:
+        disc_list = json.load(f)
+    remaining = [j for j in disc_list if j.get("url") not in urls]
+    with open(disc_path, "w", encoding="utf-8") as f:
+        json.dump(remaining, f, indent=2)
+
 
 # --- Scout Process Control ---
 

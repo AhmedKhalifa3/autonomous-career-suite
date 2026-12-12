@@ -191,7 +191,7 @@ On Windows, use `C:\\path\\to\\notion-tracker-mcp\\.venv\\Scripts\\python.exe` a
 > 5. *Mark the lead in my Discovery Inbox as 'Approved'."*
 
 ### 3. Run Autonomous Job Scout from Chat
-> *"Claude, run the Job Scout for the past 24 hours in the 'werkstudent' category."*
+> *"Claude, run the Job Scout for the past 24 hours."*
 *(Claude invokes `run_job_scout`, scrapes live ATS postings, and syncs them to your Notion inbox).*
 
 ### 4. Clean Dismissed Leads from Discovery Inbox

@@ -163,20 +163,27 @@ def inspect_database_schema(client: Client, db_id: str) -> Dict[str, Any]:
     except Exception as e:
         raise RuntimeError(f"Error inspecting Notion database ({db_id}): {str(e)}") from e
 
+def _mentions(text: str, keywords: List[str]) -> bool:
+    """True if text contains a keyword. Keywords of 4 characters or fewer must be whole words,
+    so "HTML" doesn't match "ml", "Retail" doesn't match "ai" and "Rapid" doesn't match "api"."""
+    words = set(re.findall(r"[a-z0-9]+", text))
+    return any((k in words) if len(k) <= 4 else (k in text) for k in keywords)
+
+
 def infer_domain(role: str) -> str:
     """Infers the technology or career domain based on the role title."""
     lower = role.lower()
-    if any(k in lower for k in ["ai", "machine learning", "ml", "llm", "nlp", "computer vision", "deep learning", "genai", "artificial intelligence"]):
+    if _mentions(lower, ["ai", "machine learning", "ml", "llm", "llms", "llmops", "nlp", "computer vision", "deep learning", "genai", "artificial intelligence"]):
         return "AI / Machine Learning"
-    elif any(k in lower for k in ["data engineer", "data pipeline", "etl", "spark", "analytics engineer", "big data"]):
+    elif _mentions(lower, ["data engineer", "data pipeline", "etl", "spark", "analytics engineer", "big data"]):
         return "Data Engineering"
-    elif any(k in lower for k in ["devops", "sre", "platform", "infrastructure", "cloud", "kubernetes", "systems", "site reliability"]):
+    elif _mentions(lower, ["devops", "sre", "platform", "infrastructure", "cloud", "kubernetes", "systems", "site reliability"]):
         return "Platform & DevOps"
-    elif any(k in lower for k in ["frontend", "front-end", "ui", "react", "vue", "angular", "web developer"]):
+    elif _mentions(lower, ["frontend", "front-end", "ui", "react", "vue", "angular", "web developer"]):
         return "Frontend"
-    elif any(k in lower for k in ["fullstack", "full-stack", "full stack"]):
+    elif _mentions(lower, ["fullstack", "full-stack", "full stack"]):
         return "Fullstack"
-    elif any(k in lower for k in ["backend", "back-end", "api", "server", "python", "golang", "java", "distributed"]):
+    elif _mentions(lower, ["backend", "back-end", "api", "server", "python", "golang", "java", "distributed"]):
         return "Backend"
     return "Software Engineering"
 
@@ -342,19 +349,31 @@ def build_notion_blocks(
                 "rich_text": [{"type": "text", "text": {"content": "📋 Full Job Description"}}]
             }
         })
-        jd_paras = [p.strip() for p in job_description.split("\n") if p.strip()]
-        for para in jd_paras[:60]:
-            for i in range(0, len(para), 1800):
-                chunk = para[i:i+1800]
-                blocks.append({
-                    "object": "block",
-                    "type": "paragraph",
-                    "paragraph": {
-                        "rich_text": [{"type": "text", "text": {"content": chunk}}]
-                    }
-                })
+        blocks.extend(job_description_blocks(job_description))
 
     return blocks
+
+NOTION_MAX_CHILDREN = 100  # Notion accepts at most 100 child blocks per request
+
+
+def job_description_blocks(job_description: str) -> List[Dict[str, Any]]:
+    """Every non-empty line of the job description as paragraph blocks, split to Notion's 2000-char limit."""
+    blocks: List[Dict[str, Any]] = []
+    for para in (p.strip() for p in job_description.split("\n")):
+        for i in range(0, len(para), 1800):
+            blocks.append({
+                "object": "block",
+                "type": "paragraph",
+                "paragraph": {"rich_text": [{"type": "text", "text": {"content": para[i:i + 1800]}}]},
+            })
+    return blocks
+
+
+def append_blocks(client: Client, page_id: str, blocks: List[Dict[str, Any]]) -> None:
+    """Appends blocks to a page in batches Notion accepts."""
+    for i in range(0, len(blocks), NOTION_MAX_CHILDREN):
+        client.blocks.children.append(block_id=page_id, children=blocks[i:i + NOTION_MAX_CHILDREN])
+
 
 def query_database_pages(client: Client, db_id: str, query_filter: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Helper to query database pages across notion-client versions and data_sources."""
@@ -436,6 +455,48 @@ def verify_notion_connection() -> str:
             "2. NOTION_JOB_TRACKER_DB_ID is the correct 32-character database ID.\n"
             "3. You have shared the database with your Notion integration (click '...' -> 'Connections' -> Add integration)."
         )
+
+def pick_unique_lead(
+    results: List[Dict[str, Any]], company: str, role: str, role_prop: Optional[str], action: str,
+    title_prop: str = "Company",
+) -> tuple:
+    """Picks the one lead a status update or delete applies to.
+
+    Returns (page, None) or (None, message). With a role, only leads whose role contains it
+    count, and an exact role match wins over partial ones. Anything other than exactly one
+    candidate is refused, so the wrong lead is never changed.
+    """
+    # The Notion query matches companies by "contains", so "Acme" also finds "Acme Labs".
+    # Settle the company first: an exact name wins, and leads of several different
+    # companies are refused rather than letting a role match pick one of them.
+    exact_company = [p for p in results if get_page_company(p, title_prop).lower() == company.lower().strip()]
+    if exact_company:
+        results = exact_company
+    else:
+        companies = sorted({get_page_company(p, title_prop) for p in results})
+        if len(companies) > 1:
+            return None, (
+                f"⚠️ '{company}' matches several companies ({', '.join(companies)}). "
+                f"Please give the exact company name to {action} the lead."
+            )
+    candidates = results
+    if role:
+        wanted = role.lower().strip()
+        candidates = [p for p in results if wanted in get_page_role(p, role_prop).lower()]
+        exact = [p for p in candidates if get_page_role(p, role_prop).lower() == wanted]
+        if len(exact) == 1:
+            candidates = exact
+    if len(candidates) == 1:
+        return candidates[0], None
+    roles = [f"'{get_page_role(p, role_prop)}'" for p in results if get_page_role(p, role_prop)]
+    roles_str = ", ".join(roles) if roles else f"{len(results)} entries"
+    if not candidates:
+        return None, f"❌ No lead for '{company}' has a role matching '{role}'. Found: {roles_str}."
+    return None, (
+        f"⚠️ Multiple entries found for '{company}' ({roles_str}). "
+        f"Please specify the 'role' parameter to {action} the exact lead."
+    )
+
 
 def get_page_role(page: Dict[str, Any], role_prop: Optional[str]) -> str:
     """Helper to extract plain text role from a Notion page."""
@@ -584,8 +645,10 @@ def track_job_application(
         if url_prop and job_url:
             properties[url_prop] = {"url": job_url}
 
-        if date_prop:
-            d_val = applied_date if applied_date else datetime.now().strftime("%Y-%m-%d")
+        # Default the applied date to today only for a new entry, so updating an existing
+        # application never moves its original date.
+        if date_prop and (applied_date or not target_page_id):
+            d_val = applied_date or datetime.now().strftime("%Y-%m-%d")
             properties[date_prop] = {"date": {"start": d_val}}
 
         if location_prop and location:
@@ -671,27 +734,18 @@ def track_job_application(
                         "rich_text": [{"type": "text", "text": {"content": "📋 Full Job Description"}}]
                     }
                 })
-                jd_paras = [p.strip() for p in job_description.split("\n") if p.strip()]
-                for para in jd_paras[:60]:
-                    for i in range(0, len(para), 1800):
-                        chunk = para[i:i+1800]
-                        update_block.append({
-                            "object": "block",
-                            "type": "paragraph",
-                            "paragraph": {
-                                "rich_text": [{"type": "text", "text": {"content": chunk}}]
-                            }
-                        })
+                update_block.extend(job_description_blocks(job_description))
 
-            client.blocks.children.append(block_id=target_page_id, children=update_block)
+            append_blocks(client, target_page_id, update_block)
             return f"✅ Updated existing application for **{company}** - **{role or 'General'}** with status **{status}** in Notion."
         else:
             # Create a new, distinct entry for this role
             new_page = client.pages.create(
                 parent={"database_id": db_id},
                 properties=properties,
-                children=blocks
+                children=blocks[:NOTION_MAX_CHILDREN]
             )
+            append_blocks(client, new_page["id"], blocks[NOTION_MAX_CHILDREN:])
             page_url = new_page.get("url", "")
             return f"✅ Logged new application: **{company}** - **{role}** (Status: *{status}*).\nNotion URL: {page_url}"
 
@@ -1372,12 +1426,9 @@ def update_discovered_job_status(company: str, new_status: str, role: str = "") 
         if not results:
             return f"❌ Could not find a lead for '{company}' in Discovery Inbox."
 
-        target_page = results[0]
-        if len(results) > 1 and role:
-            for p in results:
-                if role.lower() in get_page_role(p, role_prop).lower():
-                    target_page = p
-                    break
+        target_page, problem = pick_unique_lead(results, company, role, role_prop, "update", title_prop)
+        if problem:
+            return problem
 
         page_id = target_page["id"]
         status_type = schema.get("status_type") or "select"
@@ -1416,19 +1467,9 @@ def delete_discovered_job(company: str, role: str = "") -> str:
         if not results:
             return f"❌ Could not find a lead for '{company}' in Discovery Inbox."
 
-        target_page = None
-        if len(results) == 1:
-            target_page = results[0]
-        else:
-            if role:
-                for p in results:
-                    if role.lower() in get_page_role(p, role_prop).lower():
-                        target_page = p
-                        break
-            if not target_page:
-                matching_roles = [f"'{get_page_role(p, role_prop)}'" for p in results if get_page_role(p, role_prop)]
-                roles_str = ", ".join(matching_roles) if matching_roles else f"{len(results)} entries"
-                return f"⚠️ Multiple entries found for '{company}' ({roles_str}). Please specify the 'role' parameter to delete the exact lead."
+        target_page, problem = pick_unique_lead(results, company, role, role_prop, "delete", title_prop)
+        if problem:
+            return problem
 
         page_id = target_page["id"]
         found_company = get_page_company(target_page, title_prop) or company

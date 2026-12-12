@@ -57,6 +57,7 @@ def compile_cv(
             project_id=project_id,
             candidate_name=candidate_name,
             out_dir=str(PROJECT_ROOT / "out"),
+            allow_path=False,  # latex_content is source text; never open it as a local file
         )
         abs_path = os.path.abspath(pdf_path)
         pages = count_pdf_pages(abs_path)

@@ -93,14 +93,22 @@ class NotionJobSyncer:
             pass
         return False
 
-    def get_all_job_urls(self) -> set:
-        """Fetches all URLs currently logged in the Notion database to keep seen cache perfectly in sync."""
+    def get_all_job_urls(self, strict: bool = False) -> set:
+        """Fetches all URLs currently logged in the Notion database to keep seen cache perfectly in sync.
+
+        By default a failed request returns what was read so far. With strict=True it raises
+        RuntimeError instead, for callers that must not mistake a failed lookup for "not in Notion".
+        """
         if not self.is_configured():
+            if strict:
+                raise RuntimeError("Notion is not configured.")
             return set()
         urls = set()
         try:
             url_meta = self.property_map.get("url")
             if not url_meta:
+                if strict:
+                    raise RuntimeError("The Notion database has no URL property to compare against.")
                 return urls
             url_prop, _ = url_meta
             query_url = f"https://api.notion.com/v1/databases/{self.database_id}/query"
@@ -120,9 +128,12 @@ class NotionJobSyncer:
                     has_more = data.get("has_more", False)
                     next_cursor = data.get("next_cursor")
                 else:
+                    if strict:
+                        raise RuntimeError(f"Notion query failed with HTTP {res.status_code}.")
                     break
         except Exception:
-            pass
+            if strict:
+                raise
         return urls
 
     def push_job(self, job: Dict[str, Any]) -> bool:

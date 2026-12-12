@@ -29,6 +29,7 @@ from backend import (
     stop_scout_process,
     load_local_discovered_jobs,
     push_leads_to_notion,
+    remove_local_lead,
     fetch_active_applications,
     update_application_status,
     delete_application,
@@ -351,11 +352,13 @@ class ProfileSettingsModal(ctk.CTkToplevel):
         tab_skills = self.tabview.add("💻 Skills")
         tab_locations = self.tabview.add("📍 Locations")
         tab_negative = self.tabview.add("🚫 Negative Filters")
+        tab_negative_title = self.tabview.add("🏷️ Title Exclusions")
 
         self.txt_roles = self._build_text_tab(tab_roles)
         self.txt_skills = self._build_text_tab(tab_skills)
         self.txt_locations = self._build_text_tab(tab_locations)
         self.txt_negative = self._build_text_tab(tab_negative)
+        self.txt_negative_title = self._build_text_tab(tab_negative_title)
 
         # Bottom Bar
         bottom = ctk.CTkFrame(self, fg_color="transparent")
@@ -395,23 +398,31 @@ class ProfileSettingsModal(ctk.CTkToplevel):
         roles = self.profile.get("target_roles", [])
         skills = self.profile.get("skills", [])
         locations = self.profile.get("locations", [])
-        negative = self.profile.get("negative_keywords", []) + self.profile.get("negative_title_keywords", [])
+        # Kept separate: negative_keywords apply to the whole posting, negative_title_keywords
+        # only to the title, and saving must keep each rule in its own list.
+        negative = self.profile.get("negative_keywords", [])
+        negative_title = self.profile.get("negative_title_keywords", [])
 
         self.txt_roles.insert("1.0", "\n".join(str(r) for r in roles))
         self.txt_skills.insert("1.0", "\n".join(str(s) for s in skills))
         self.txt_locations.insert("1.0", "\n".join(str(loc) for loc in locations))
         self.txt_negative.insert("1.0", "\n".join(str(neg) for neg in negative))
+        self.txt_negative_title.insert("1.0", "\n".join(str(neg) for neg in negative_title))
 
     def save_profile(self):
         roles = [line.strip() for line in self.txt_roles.get("1.0", "end").splitlines() if line.strip()]
         skills = [line.strip() for line in self.txt_skills.get("1.0", "end").splitlines() if line.strip()]
         locations = [line.strip() for line in self.txt_locations.get("1.0", "end").splitlines() if line.strip()]
         negative = [line.strip() for line in self.txt_negative.get("1.0", "end").splitlines() if line.strip()]
+        negative_title = [
+            line.strip() for line in self.txt_negative_title.get("1.0", "end").splitlines() if line.strip()
+        ]
 
         self.profile["target_roles"] = roles
         self.profile["skills"] = skills
         self.profile["locations"] = locations
         self.profile["negative_keywords"] = negative
+        self.profile["negative_title_keywords"] = negative_title
 
         ok = save_search_profile(self.profile)
         if ok:
@@ -537,7 +548,9 @@ class CareerDashboardApp(ctk.CTk):
         self.category_var = ctk.StringVar(value="all")
         self.category_menu = ctk.CTkOptionMenu(
             self.sidebar,
-            values=["all", "werkstudent", "ai_agent", "backend", "fullstack", "sdet_qa"],
+            # The scout only builds one query set from profile.yaml ("all_roles"), so other
+            # categories would skip every search. Add them here once the scout supports them.
+            values=["all"],
             variable=self.category_var
         )
         self.category_menu.grid(row=7, column=0, padx=20, pady=(0, 8), sticky="ew")
@@ -1643,6 +1656,12 @@ class CareerDashboardApp(ctk.CTk):
         threading.Thread(target=_worker, daemon=True).start()
 
     def on_remove_local_lead(self, lead: Dict):
+        if lead.get("url") and not remove_local_lead(lead["url"]):
+            self.log(
+                f"⚠️ Could not remove {lead.get('company', 'the lead')} right now. "
+                "Wait for the scout run to finish, then try again.\n"
+            )
+            return
         self.local_leads = [l for l in self.local_leads if l != lead]
         self._update_metrics_and_filter_badges()
         self.render_leads_list()
