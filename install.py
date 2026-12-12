@@ -10,7 +10,7 @@ Python 3.10+ for you and then runs this file.
 
 What it does:
   1. Checks that this Python is 3.10 or newer.
-  2. Fetches the 4 git submodules if they are missing.
+  2. Checks that the 4 module folders are present.
   3. Creates a .venv in each module and installs its requirements.
   4. Creates .env and job-discovery-inbox/profile.yaml from their templates.
   5. Checks the CV backend (CV_BACKEND in .env): with "local", that a TeX engine is installed.
@@ -32,6 +32,7 @@ import sys
 
 MIN_PYTHON = (3, 10)
 ROOT = os.path.dirname(os.path.abspath(__file__))
+REPO_URL = "https://github.com/AhmedKhalifa3/autonomous-career-suite.git"
 MODULES = [
     "job-discovery-inbox",
     "notion-tracker-mcp",
@@ -183,43 +184,26 @@ def check_tkinter(gui_dir):
     return False
 
 
-def ensure_submodules(modules):
+def check_modules(modules):
     step("Checking module folders")
-    # .git is a folder in a normal clone, and a file in worktrees and --separate-git-dir clones.
-    in_git = os.path.exists(os.path.join(ROOT, ".git")) and shutil.which("git")
     missing = [m for m in modules if not os.path.exists(os.path.join(ROOT, m, "requirements.txt"))]
     if missing:
-        if not in_git:
-            fail(
-                "These module folders are empty: %s\n"
-                "Clone with:  git clone --recurse-submodules "
-                "https://github.com/AhmedKhalifa3/autonomous-career-suite.git" % ", ".join(missing)
-            )
-        info("Fetching git submodules: %s" % ", ".join(missing))
-        if run(["git", "submodule", "update", "--init", "--recursive", "--"] + missing, cwd=ROOT) != 0:
-            fail("git submodule update failed. Check your network connection and try again.")
-        ok("Submodules fetched.")
-    else:
-        ok("All modules are present.")
-
-    if in_git:
-        # A '+' prefix means the checked-out commit differs from the one this repo records,
-        # for example after a plain 'git pull'. Warn instead of resetting, so local work
-        # inside a module is never moved.
-        try:
-            out = subprocess.check_output(
-                ["git", "submodule", "status", "--"] + list(modules), cwd=ROOT, stderr=subprocess.DEVNULL
-            ).decode("utf-8", "replace")
-        except Exception:
-            out = ""
-        stale = [line.split()[1] for line in out.splitlines() if line.startswith("+") and len(line.split()) > 1]
-        if stale:
-            warn(
-                "These modules are not at the version this repo expects: %s\n"
-                "    To update them, run:  git submodule update --init --recursive\n"
-                "    (or use 'git pull --recurse-submodules' next time), then run the installer again."
-                % ", ".join(stale)
-            )
+        fail(
+            "These module folders are missing or empty: %s\n"
+            "The modules live in this repository. Get a complete copy with:\n"
+            "    git clone %s" % (", ".join(missing), REPO_URL)
+        )
+    # A .git file or folder inside a module means this is an old clone from when the modules
+    # were git submodules. It still works, but 'git pull' can't update it to the merged layout.
+    leftover = [m for m in modules if os.path.exists(os.path.join(ROOT, m, ".git"))]
+    if leftover:
+        warn(
+            "These folders are still git submodules from an older version of this repo: %s\n"
+            "    The modules now live directly in this repository. To update, make a fresh clone\n"
+            "    next to this one, copy your .env and job-discovery-inbox/profile.yaml into it,\n"
+            "    and run the installer there:  git clone %s" % (", ".join(leftover), REPO_URL)
+        )
+    ok("All modules are present.")
 
 
 def setup_module(name, recreate=False):
@@ -598,7 +582,7 @@ def main():
     print(_c("1", "Autonomous Career Suite installer") + " (%s %s)" % (SYSTEM, platform.machine()))
     check_python()
     modules = args.only or MODULES
-    ensure_submodules(modules)
+    check_modules(modules)
     for name in modules:
         setup_module(name, recreate=args.recreate)
 
