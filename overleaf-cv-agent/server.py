@@ -25,7 +25,7 @@ try:
 except ImportError:
     from mcp.server.fastmcp import FastMCP
 
-from main import generate_cv, count_pdf_pages
+from main import CVGenerationDisabled, count_pdf_pages, generate_cv, get_backend
 
 mcp = FastMCP("Overleaf CV Compiler")
 
@@ -37,12 +37,14 @@ def compile_cv(
     project_id: str = None,
     candidate_name: str = None,
 ) -> str:
-    """Compile a tailored LaTeX resume into a PDF via Overleaf and save it locally.
+    """Compile a tailored LaTeX resume into a PDF and save it locally.
+
+    The PDF is compiled on Overleaf or on this machine, depending on CV_BACKEND in .env.
 
     Args:
         role: Target role slug (e.g. 'Agent_Dev', 'AI_Engineer', 'Fullstack').
         latex_content: The full, tailored LaTeX source code of the resume.
-        project_id: Optional Overleaf project ID override if different from .env.
+        project_id: Optional Overleaf project ID override if different from .env (Overleaf backend only).
         candidate_name: Optional candidate name override if different from .env.
 
     Returns:
@@ -65,8 +67,14 @@ def compile_cv(
                 f"The resume must fit on exactly 1 page. Please trim bullet points or consolidate content."
             )
         return f"SUCCESS: 1-page PDF successfully compiled and saved to: {abs_path}"
+    except CVGenerationDisabled as e:
+        return f"SKIPPED: {e}"
     except Exception as e:
-        return f"ERROR compiling CV on Overleaf: {str(e)}"
+        try:
+            where = " locally" if get_backend() == "local" else " on Overleaf"
+        except ValueError:
+            where = ""
+        return f"ERROR compiling CV{where}: {e}"
 
 
 if __name__ == "__main__":

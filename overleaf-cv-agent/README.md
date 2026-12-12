@@ -2,7 +2,9 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/ahmedkhalifa3-overleaf-cv-agent-112ble?v=ebdbc289a289d8e6bd511d6c20e8ba5e)](https://m8ven.ai/mcp/ahmedkhalifa3-overleaf-cv-agent-112ble?s=readme)
 
-> Turn Claude, Cursor, Windsurf, or any AI into an autonomous CV tailoring agent that tailors your LaTeX resume to any job description and compiles ready-to-send PDFs in seconds via Overleaf.
+> Turn Claude, Cursor, Windsurf, or any AI into an autonomous CV tailoring agent that tailors your LaTeX resume to any job description and compiles ready-to-send PDFs in seconds, via Overleaf or on your own computer.
+
+> **No Overleaf account?** Set `CV_BACKEND=local` and the CV compiles on your machine with a TeX engine, so you never need the Overleaf session cookie. See [Choose where CVs compile](#-choose-where-cvs-compile-cv_backend).
 
 ---
 
@@ -22,7 +24,7 @@
 │  • Receives tailored LaTeX from AI                     │
 │  • Validates and cleans markdown artifacts             │
 └───────────────────────────┬────────────────────────────┘
-                            │ 2. Calls Overleaf API
+                            │ 2. Calls Overleaf API (or, with CV_BACKEND=local, a TeX engine on this machine)
                             ▼
 ┌────────────────────────────────────────────────────────┐
 │  Overleaf Cloud Compiler (main.py)                     │
@@ -56,15 +58,16 @@ pip install -r requirements.txt
 
 ---
 
-### 2. Configure Credentials (`.env`)
+### 2. Configure `.env`
 
 Copy the example configuration:
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your values:
+Edit `.env` with your values. With `CV_BACKEND=local` you can skip the two Overleaf lines; see [Choose where CVs compile](#-choose-where-cvs-compile-cv_backend).
 ```env
+CV_BACKEND='overleaf'
 OVERLEAF_SESSION='s%3A...'
 OVERLEAF_PROJECT_ID='6abf1047f91f1b529a383659'
 CANDIDATE_NAME='Your_Name'
@@ -87,6 +90,37 @@ CV_NAMING_TEMPLATE='{name}_Your_Next_{role}.pdf'
    - Open your Overleaf CV project.
    - Look at the browser URL: `https://www.overleaf.com/project/<PROJECT_ID>`.
    - Copy the 24-character ID.
+
+---
+
+### 🧭 Choose where CVs compile (`CV_BACKEND`)
+
+| `CV_BACKEND` | What happens | What you need |
+|---|---|---|
+| `overleaf` (default) | The LaTeX is uploaded to your Overleaf project and compiled there. | `OVERLEAF_SESSION` cookie and `OVERLEAF_PROJECT_ID`. The cookie expires, so you copy a fresh one now and then. |
+| `local` | The LaTeX is compiled on your computer. Nothing is sent to Overleaf. | A TeX engine: `pdflatex` or `xelatex` (TeX Live, MacTeX/BasicTeX or MiKTeX). |
+| `none` | CV generation is off. `compile_cv` answers that it is turned off and compiles nothing. | Nothing. |
+
+The tailoring workflow is the same for all three: your AI writes the LaTeX and calls `compile_cv`, and the PDF lands in `out/`.
+
+#### Installing a TeX engine for `CV_BACKEND=local`
+
+| OS | Install |
+|---|---|
+| macOS | `brew install --cask basictex`, then `sudo tlmgr install enumitem titlesec` |
+| Windows | `winget install MiKTeX.MiKTeX` (fetches missing packages on first use) |
+| Linux | `sudo apt install texlive-latex-extra` (Fedora: `sudo dnf install texlive-scheme-medium`) |
+
+The engines are tried in the order `pdflatex`, `xelatex`. To pick one, or to point at one that is not on your `PATH`, set `TEX_ENGINE` in `.env` to its name or full path. MiKTeX downloads the packages a document needs the first time they see it, so the first compile can take a minute.
+
+Check your setup at any time:
+```bash
+python main.py --check
+# CV backend: local, using /usr/bin/pdflatex
+```
+If no engine is found, the check (and `compile_cv`) tells you how to install one for your OS. Open a new terminal and restart Claude Desktop or Cursor after installing, so they see the new `PATH`.
+
+LaTeX written by an AI is compiled defensively. Shell escape is off, and the engine gets none of your environment variables (API keys, cookies). Reads outside the TeX installation and the build folder are blocked: TeX Live 2025 and earlier still honor `openin_any`, and MiKTeX is told to refuse unsafe input files. TeX Live 2026 ignores `openin_any`, so on Linux the engine is confined with Landlock and on macOS with `sandbox-exec`. TeX Live 2026 on Windows cannot be confined that way, and local compilation is refused; install MiKTeX there instead. LuaLaTeX and Tectonic are not supported: Lua code in a document can read files, and Tectonic allows absolute paths even in its untrusted mode.
 
 ---
 
@@ -244,15 +278,18 @@ print(f"Compiled PDF: {pdf_path}")
 
 ## 🧪 Running Automated Tests
 
-A unit test suite is included to verify LaTeX extraction, PDF page-count validation, and filename formatting:
+A test suite covers LaTeX extraction, the Overleaf pipeline (mocked), the local backend (with a fake TeX engine, plus a real compile of `cv.example.tex` when a TeX engine is installed), and filename formatting:
 
 ```bash
-python3 -m unittest discover tests
+pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
 ---
 
 ## 🔒 Security Notice & Cookie Lifecycle
+
+*This section applies to `CV_BACKEND=overleaf`. The local backend uses no cookie.*
 
 - **Session Confidentiality**: The `overleaf_session2` cookie grants access to your Overleaf account. Treat it like a password. Ensure `.env` is never committed (it is excluded by default in `.gitignore`).
 - **Cookie Expiration**: Overleaf session cookies typically remain valid for several weeks/months. If compilation suddenly fails with an authentication error (`401` or `403`), simply log into Overleaf again, copy the fresh `overleaf_session2` cookie, and update your `.env` file.
@@ -270,13 +307,16 @@ overleaf-cv-agent/
 ├── LICENSE                      # MIT License
 ├── cv.example.tex               # Public sample LaTeX template
 ├── cv.tex                       # Master LaTeX resume (git-ignored for privacy)
-├── main.py                      # Core compiler library & CLI
+├── main.py                      # Core compiler library & CLI (picks the backend from CV_BACKEND)
+├── local_compiler.py            # CV_BACKEND=local: compiles with a TeX engine on this machine
 ├── server.py                    # FastMCP server for AI assistants
 ├── requirements.txt             # Python dependencies
 ├── PROJECT_INSTRUCTIONS.md      # Universal prompt template for AI Projects
 ├── README.md                    # Complete documentation
 ├── tests/                       # Unit tests
-│   └── test_compiler.py
+│   ├── test_compiler.py
+│   ├── test_pipeline.py
+│   └── test_local_backend.py
 └── out/                         # Destination for generated PDFs (git-ignored)
     └── Candidate_Your_Next_Agent_Dev.pdf
 ```

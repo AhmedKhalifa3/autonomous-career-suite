@@ -6,8 +6,11 @@
 \usepackage{titlesec}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
-\input{glyphtounicode}
-\pdfgentounicode=1
+% pdfLaTeX only: makes the PDF text copyable and ATS-readable. XeLaTeX and Tectonic do this already.
+\ifdefined\pdfgentounicode
+  \input{glyphtounicode}
+  \pdfgentounicode=1
+\fi
 
 \pagestyle{empty}
 \setlength{\parindent}{0pt}

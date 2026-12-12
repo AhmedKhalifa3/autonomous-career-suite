@@ -34,6 +34,24 @@ if env_path.exists():
 HOST = "https://www.overleaf.com"
 _cached_api = None
 
+# Where CVs are compiled. Set CV_BACKEND in .env:
+#   overleaf  compile on Overleaf (needs OVERLEAF_SESSION and OVERLEAF_PROJECT_ID). The default.
+#   local     compile on this machine with a TeX engine (see local_compiler.py). No Overleaf account.
+#   none      do not generate CVs.
+BACKENDS = ("overleaf", "local", "none")
+
+
+class CVGenerationDisabled(RuntimeError):
+    """CV_BACKEND=none: CV generation is turned off."""
+
+
+def get_backend(backend: str = None) -> str:
+    """The CV backend to use: the argument, else CV_BACKEND, else 'overleaf'."""
+    value = (backend or os.environ.get("CV_BACKEND") or "overleaf").strip().strip("'\"").lower()
+    if value not in BACKENDS:
+        raise ValueError(f"CV_BACKEND must be one of {', '.join(BACKENDS)} (got '{value}').")
+    return value
+
 
 def get_api(session_cookie: str = None):
     """Lazily initializes and returns an authenticated pyoverleaf API instance."""
@@ -74,18 +92,18 @@ def extract_latex(text: str) -> str:
     return text
 
 
+def read_latex(content: str) -> str:
+    """Clean LaTeX from either a path to a .tex file or the LaTeX text itself."""
+    if "\n" not in content and len(content) < 500 and os.path.isfile(content):
+        with open(content, "r", encoding="utf-8") as f:
+            content = f.read()
+    return extract_latex(content)
+
+
 def upload_tex(project_id: str, content: str, name: str = "main.tex", api=None):
     """Uploads LaTeX content to the Overleaf project. Accepts either a file path or raw LaTeX string."""
     api = api or get_api()
-
-    # Check if content is a file path on disk
-    if "\n" not in content and len(content) < 500 and os.path.isfile(content):
-        with open(content, "r", encoding="utf-8") as f:
-            raw_content = f.read()
-    else:
-        raw_content = content
-
-    cleaned_content = extract_latex(raw_content)
+    cleaned_content = read_latex(content)
     root = api.project_get_files(project_id)
     api.project_upload_file(project_id, root.id, name, cleaned_content.encode("utf-8"))
 
@@ -154,9 +172,10 @@ def generate_cv(
     latex_source: str = "cv.tex",
     project_id: str = None,
     candidate_name: str = None,
-    out_dir: str = "out"
+    out_dir: str = "out",
+    backend: str = None,
 ) -> str:
-    """Compile and download CV PDF from Overleaf.
+    """Compile a CV PDF, on Overleaf or on this machine, depending on CV_BACKEND.
 
     Args:
         role: Target role slug (e.g. 'Agent_Dev', 'AI_Eng').
@@ -164,10 +183,25 @@ def generate_cv(
         project_id: Optional Overleaf project ID override. Defaults to OVERLEAF_PROJECT_ID from .env.
         candidate_name: Optional candidate name override. Defaults to CANDIDATE_NAME from .env.
         out_dir: Destination folder for the PDF.
+        backend: Optional override of CV_BACKEND: 'overleaf', 'local' or 'none'.
 
     Returns:
         The final path to the generated PDF.
     """
+    backend = get_backend(backend)
+    if backend == "none":
+        raise CVGenerationDisabled(
+            "CV generation is turned off (CV_BACKEND=none). Set CV_BACKEND=local or overleaf in .env to turn it on."
+        )
+    if backend == "local":
+        import local_compiler
+        tmp = local_compiler.compile_latex(read_latex(latex_source), out_dir=out_dir)
+        try:
+            return rename_pdf(tmp, role, candidate_name=candidate_name)
+        except Exception:
+            os.remove(tmp)  # don't leave an unnamed output-*.pdf behind
+            raise
+
     pid = project_id or os.environ.get("OVERLEAF_PROJECT_ID")
     if not pid:
         raise ValueError(
@@ -199,10 +233,42 @@ def count_pdf_pages(pdf_path: str) -> int:
             return 1
 
 
+def check_setup() -> tuple:
+    """Whether the configured backend is ready to use. Returns (ready, message)."""
+    try:
+        backend = get_backend()
+    except ValueError as e:
+        return False, str(e)
+    if backend == "none":
+        return True, "CV backend: none. CV generation is turned off."
+    if backend == "local":
+        import local_compiler
+        try:
+            engine = local_compiler.find_engine()
+        except local_compiler.TexEngineNotFound as e:
+            return False, f"CV backend: local.\n{e}"
+        problem = local_compiler.confinement_problem(engine)
+        if problem:
+            return False, f"CV backend: local, using {engine}\n{problem}"
+        return True, f"CV backend: local, using {engine}"
+    missing = []
+    if not (os.environ.get("OVERLEAF_SESSION") or os.environ.get("OVERLEAF_SESSION_COOKIE")):
+        missing.append("OVERLEAF_SESSION")
+    if not os.environ.get("OVERLEAF_PROJECT_ID"):
+        missing.append("OVERLEAF_PROJECT_ID")
+    if missing:
+        return False, f"CV backend: overleaf. Missing in .env: {', '.join(missing)}"
+    return True, "CV backend: overleaf"
+
+
 # ---------- CLI execution ----------
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # emoji-safe on Windows
+    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        ready, message = check_setup()
+        print(message)
+        sys.exit(0 if ready else 1)
     role = sys.argv[1] if len(sys.argv) > 1 else input("Role slug (e.g. Agent_Dev): ")
 
     if len(sys.argv) > 2:
