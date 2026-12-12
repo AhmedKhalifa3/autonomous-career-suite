@@ -273,8 +273,11 @@ def env_value(key, default=""):
         with open(path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                if line.startswith(key + "=") or line.startswith(key + " ="):
-                    value = line.split("=", 1)[1].split(" #")[0].strip().strip("'\"")
+                if line.startswith("export "):
+                    line = line[len("export "):].lstrip()
+                name, sep, rest = line.partition("=")
+                if sep and name.strip() == key:
+                    value = rest.split(" #")[0].strip().strip("'\"")
     return os.environ.get(key) or value
 
 
@@ -464,6 +467,10 @@ def print_next_steps(modules):
     if "overleaf-cv-agent" in modules and cv_backend() != "none":
         d = os.path.join(ROOT, "overleaf-cv-agent")
         servers["overleaf-cv"] = {"command": venv_python(d), "args": [os.path.join(d, "server.py")]}
+        # Settings given to the installer's shell rather than .env must reach the MCP server too.
+        overrides = dict((k, os.environ[k]) for k in ("CV_BACKEND", "TEX_ENGINE") if os.environ.get(k))
+        if overrides:
+            servers["overleaf-cv"]["env"] = overrides
 
     if IS_MAC:
         launch = "open Career Cockpit from Launchpad or Spotlight, or run ./career-dashboard-gui/run.sh"

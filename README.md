@@ -161,7 +161,7 @@ Fill in your credentials in the `.env` file the installer created at the suite r
 | `CV_BACKEND` | What happens |
 |---|---|
 | `overleaf` | The CV compiles on Overleaf. Needs the two Overleaf values above; the cookie expires now and then. |
-| `local` | The CV compiles on this computer, with no Overleaf account. Needs a TeX engine: `brew install --cask basictex` or `brew install tectonic` (macOS), `winget install MiKTeX.MiKTeX` (Windows), `sudo apt install texlive-latex-extra` (Linux). Run the installer again afterwards and it confirms the engine was found. |
+| `local` | The CV compiles on this computer, with no Overleaf account. Needs a TeX engine: `brew install --cask basictex` then `sudo tlmgr install enumitem titlesec`, or `brew install tectonic` (macOS), `winget install MiKTeX.MiKTeX` (Windows), `sudo apt install texlive-latex-extra` (Linux). Run the installer again afterwards and it confirms the engine was found. |
 | `none` | No CV generation. The installer leaves the CV MCP server out of the config it prints. |
 
 Details are in the [overleaf-cv-agent README](https://github.com/AhmedKhalifa3/overleaf-cv-agent#-choose-where-cvs-compile-cv_backend).
