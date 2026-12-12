@@ -17,7 +17,6 @@ import queue
 import threading
 import webbrowser
 from typing import Dict, List, Optional, Any
-import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
 
@@ -30,9 +29,6 @@ from backend import (
     stop_scout_process,
     load_local_discovered_jobs,
     push_leads_to_notion,
-    push_single_lead_to_notion,
-    get_discovery_db_id,
-    get_tracker_db_id,
     fetch_active_applications,
     update_application_status,
     delete_application,
@@ -867,7 +863,7 @@ class CareerDashboardApp(ctk.CTk):
             return
         self.is_loading = True
         self.btn_refresh.configure(state="disabled", text="⏳ Loading...")
-        self.log(f"🔄 Syncing databases from Notion...\n")
+        self.log("🔄 Syncing databases from Notion...\n")
 
         def _worker():
             try:
@@ -875,7 +871,9 @@ class CareerDashboardApp(ctk.CTk):
                 active_apps = fetch_active_applications(status_filter="all")
                 self.after(0, lambda: self._on_data_loaded(disc_leads, active_apps))
             except Exception as e:
-                self.after(0, lambda: self._on_data_error(str(e)))
+                # `e` is cleared when the except block ends, so capture the message now.
+                err = str(e)
+                self.after(0, lambda: self._on_data_error(err))
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -1082,7 +1080,7 @@ class CareerDashboardApp(ctk.CTk):
 
         total_filtered = len(filtered)
         if total_filtered == 0:
-            msg = f"No postings match your current filter and search criteria."
+            msg = "No postings match your current filter and search criteria."
             ctk.CTkLabel(
                 self.leads_scroll,
                 text=msg,

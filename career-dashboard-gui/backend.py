@@ -4,6 +4,7 @@ Handles Notion API operations, Scout subprocess execution, and local-to-Notion s
 """
 
 import os
+import re
 import sys
 import json
 import signal
@@ -40,7 +41,10 @@ def venv_python(project_dir: str) -> str:
 def clean_id(raw_id: str) -> str:
     if not raw_id:
         return ""
-    return raw_id.split("?")[0].rstrip("/").split("/")[-1].replace("-", "")
+    cleaned = raw_id.split("?")[0].rstrip("/").split("/")[-1].replace("-", "")
+    # Notion links end in "<Page-Title>-<32 hex id>": keep only the id.
+    match = re.search(r"[0-9a-fA-F]{32}$", cleaned)
+    return match.group(0) if match else cleaned
 
 NOTION_API_KEY = os.getenv("NOTION_API_KEY", "")
 NOTION_DISCOVERED_JOBS_DB_ID = clean_id(os.getenv("NOTION_DISCOVERED_JOBS_DB_ID", ""))
@@ -121,6 +125,7 @@ def inspect_database_schema(client: Client, db_id: str) -> Dict[str, Any]:
         "category_prop": None,
         "notes_prop": None,
         "date_prop": None,
+        "priority_prop": None,
     }
 
     for name, data in props.items():
@@ -134,6 +139,8 @@ def inspect_database_schema(client: Client, db_id: str) -> Dict[str, Any]:
         elif prop_type in ("select", "status") and not schema["status_prop"] and any(k in lower_name for k in ["status", "stage", "state"]):
             schema["status_prop"] = name
             schema["status_type"] = prop_type
+        elif prop_type == "select" and "priority" in lower_name and not schema["priority_prop"]:
+            schema["priority_prop"] = name
         elif prop_type == "number" and "score" in lower_name:
             schema["score_prop"] = name
         elif prop_type in ("select", "rich_text") and "category" in lower_name:
@@ -433,9 +440,10 @@ def promote_lead_to_application(lead: Dict[str, Any], initial_status: str = "App
     if schema.get("date_prop"):
         properties[schema["date_prop"]] = {"date": {"start": today_str}}
 
-    score_val = lead.get("score")
-    priority = "High" if str(score_val).isdigit() and int(score_val) >= 8 else "Medium"
-    properties["Priority"] = {"select": {"name": priority}}
+    if schema.get("priority_prop"):
+        score_val = lead.get("score")
+        priority = "High" if str(score_val).isdigit() and int(score_val) >= 8 else "Medium"
+        properties[schema["priority_prop"]] = {"select": {"name": priority}}
 
     if schema.get("notes_prop") and lead.get("notes"):
         properties[schema["notes_prop"]] = {

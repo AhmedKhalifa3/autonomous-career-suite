@@ -8,3 +8,4 @@ build/
 dist/
 *.spec
 assets/icon.ico
+.pytest_cache/
