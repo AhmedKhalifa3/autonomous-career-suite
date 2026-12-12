@@ -8,8 +8,12 @@ with Notion & Overleaf pipeline.
 
 import os
 import sys
+if sys.version_info < (3, 10):
+    sys.exit("Job Scout needs Python 3.10 or newer (found %d.%d)." % sys.version_info[:2])
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(line_buffering=True)
+    # UTF-8 keeps emoji output working on Windows consoles and pipes.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 import time
 import json
 import re
