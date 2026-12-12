@@ -447,6 +447,42 @@ def print_next_steps(modules):
         print()
 
 
+def base_python():
+    """The interpreter a venv was built from, or None when it can't be found."""
+    if IS_WINDOWS:
+        candidates = [os.path.join(sys.base_prefix, "python.exe")]
+    else:
+        v = "%d.%d" % sys.version_info[:2]
+        candidates = [os.path.join(sys.base_prefix, "bin", n) for n in ("python" + v, "python3", "python")]
+    candidates.append(getattr(sys, "_base_executable", None))
+    for exe in candidates:
+        # Must be the same Python version, and not the venv's own interpreter.
+        if (
+            exe
+            and os.path.isfile(exe)
+            and os.path.realpath(os.path.dirname(exe)) != os.path.realpath(os.path.dirname(sys.executable))
+            and python_version_of(exe) == tuple(sys.version_info[:2])
+        ):
+            return exe
+    return None
+
+
+def leave_active_venv():
+    """Re-runs the installer outside any active virtualenv.
+
+    The installer creates, and with --recreate deletes, the modules' .venv folders, so it must
+    not run from one of them: deleting the interpreter in use would break the run.
+    """
+    if sys.prefix == sys.base_prefix or os.environ.get("_CAREER_SUITE_REEXEC"):
+        return
+    exe = base_python()
+    if not exe:
+        fail("Please deactivate your virtual environment (run 'deactivate') and run the installer again.")
+    env = dict(os.environ, _CAREER_SUITE_REEXEC="1")
+    env.pop("VIRTUAL_ENV", None)
+    sys.exit(subprocess.call([exe, os.path.abspath(__file__)] + sys.argv[1:], env=env))
+
+
 # ------------------------------------------------------------------- main ---
 
 def main():
@@ -458,6 +494,7 @@ def main():
     parser.add_argument("--no-launcher", action="store_true", help="Do not add a desktop / Start Menu launcher.")
     parser.add_argument("--recreate", action="store_true", help="Delete and rebuild every module's .venv.")
     args = parser.parse_args()
+    leave_active_venv()
 
     print(_c("1", "Autonomous Career Suite installer") + " (%s %s)" % (SYSTEM, platform.machine()))
     check_python()
