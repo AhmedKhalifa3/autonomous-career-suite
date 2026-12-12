@@ -1,0 +1,68 @@
+name: Bug report
+description: Something doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please remove API keys, Notion database IDs and Overleaf cookies from anything you paste below.
+  - type: dropdown
+    id: module
+    attributes:
+      label: Which part is affected?
+      options:
+        - Installer (install.sh / install.ps1)
+        - Job scout (job-discovery-inbox)
+        - Career Cockpit desktop app (career-dashboard-gui)
+        - Notion MCP server (notion-tracker-mcp)
+        - Overleaf CV agent (overleaf-cv-agent)
+        - Notion setup / docs
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `./install.sh`
+        2. Open Career Cockpit
+        3. Click "Run Job Scout"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output or logs
+      description: Paste the full error or traceback. It is formatted as code automatically.
+      render: text
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: "Output of `python3 --version` (on Windows, `py -3 --version`)"
+      placeholder: Python 3.12.4
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Suite version
+      description: "Output of `git rev-parse --short HEAD` in the suite folder, if you know it"

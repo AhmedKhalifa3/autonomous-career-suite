@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Notion setup guide
+    url: https://github.com/AhmedKhalifa3/autonomous-career-suite/blob/main/docs/NOTION_SETUP.md
+    about: Most setup problems (404s, missing properties, wrong Status type) are covered here.
+  - name: Report a security vulnerability
+    url: https://github.com/AhmedKhalifa3/autonomous-career-suite/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
