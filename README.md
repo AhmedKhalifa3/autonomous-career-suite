@@ -11,7 +11,7 @@
 
 **In short:** a scout searches company career pages and ATS boards (Personio, Greenhouse, Lever, Ashby, plus a few job APIs) for roles that match your profile, scores each one, and drops the matches into a Notion inbox. You triage them in a desktop app or by chatting with Claude or Cursor, track the ones you pursue in a second Notion database, and can have a tailored one-page CV compiled for each application.
 
-**You need:** Python 3.10+, git, a free Notion account, and optionally an Overleaf account for CV tailoring and Claude Desktop or Cursor for the chat workflow.
+**You need:** Python 3.10+, git, a free Notion account, and optionally Claude Desktop or Cursor for the chat workflow. CV tailoring is optional too: compile on Overleaf, on your own computer with a TeX engine, or turn it off (see [`CV_BACKEND`](#cv-generation-optional)).
 
 ---
 
@@ -49,9 +49,9 @@ The **Autonomous Career Suite** completely automates this lifecycle by linking f
                    └──────────────────┬──────────────────┘
                                       ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│  4. OVERLEAF CV AGENT (Headless CLSI Cloud Compiler)                   │
+│  4. OVERLEAF CV AGENT (optional CV compiler)                           │
 │  • Deep JD keyword & skill analysis                                    │
-│  • Headless LaTeX compilation via Overleaf CLSI engine                 │
+│  • LaTeX compile on Overleaf or locally (CV_BACKEND)                   │
 │  • Attaches tailored 1-page PDF to Notion & logs status 'Applied'      │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -65,7 +65,7 @@ The **Autonomous Career Suite** completely automates this lifecycle by linking f
 | **1. Job Discovery Inbox** | [`job-discovery-inbox`](https://github.com/AhmedKhalifa3/job-discovery-inbox) | Autonomous ATS scraper & dynamic scoring engine scanning unlisted job boards and ATS APIs. | `Python`, `ddgs`, `PyYAML`, `requests`, `Notion API` |
 | **2. Career Cockpit GUI** | [`career-dashboard-gui`](https://github.com/AhmedKhalifa3/career-dashboard-gui) | Native desktop mission control for rapid manual lead triage, one-click promotion, live scout runs, and profile editing. | `Python`, `CustomTkinter`, `notion-client`, `Dark Theme` |
 | **3. Notion Tracker MCP** | [`notion-tracker-mcp`](https://github.com/AhmedKhalifa3/notion-tracker-mcp) | Model Context Protocol server exposing Notion databases to Claude Desktop & Cursor with full job description body archiving. | `Python`, `FastMCP`, `notion-client`, `mcp` |
-| **4. Overleaf CV Agent** | [`overleaf-cv-agent`](https://github.com/AhmedKhalifa3/overleaf-cv-agent) | Headless Overleaf CLSI cloud compiler for generating tailored 1-page LaTeX resumes. | `Python`, `httpx`, `BeautifulSoup4`, `LaTeX`, `CLSI` |
+| **4. Overleaf CV Agent** | [`overleaf-cv-agent`](https://github.com/AhmedKhalifa3/overleaf-cv-agent) | Compiles tailored 1-page LaTeX resumes on Overleaf or locally with a TeX engine (`CV_BACKEND`). | `Python`, `httpx`, `BeautifulSoup4`, `LaTeX`, `CLSI` |
 
 ---
 
@@ -152,8 +152,19 @@ Fill in your credentials in the `.env` file the installer created at the suite r
 * **`NOTION_API_KEY`**: Your Notion integration internal token.
 * **`NOTION_JOB_TRACKER_DB_ID`**: Job Applications database ID (the setup script prints it).
 * **`NOTION_DISCOVERED_JOBS_DB_ID`**: Job Discovery Inbox database ID (the setup script prints it).
-* **`OVERLEAF_PROJECT_ID`**: Your Overleaf resume project ID.
-* **`OVERLEAF_SESSION`**: Your Overleaf `overleaf_session2` browser cookie.
+* **`CV_BACKEND`**: Where tailored CVs are compiled: `overleaf` (default), `local` or `none`. See below.
+* **`OVERLEAF_PROJECT_ID`**: Your Overleaf resume project ID (only with `CV_BACKEND=overleaf`).
+* **`OVERLEAF_SESSION`**: Your Overleaf `overleaf_session2` browser cookie (only with `CV_BACKEND=overleaf`).
+
+#### CV generation (optional)
+
+| `CV_BACKEND` | What happens |
+|---|---|
+| `overleaf` | The CV compiles on Overleaf. Needs the two Overleaf values above; the cookie expires now and then. |
+| `local` | The CV compiles on this computer, with no Overleaf account. Needs a TeX engine: `brew install --cask basictex` then `sudo tlmgr install enumitem titlesec` (macOS), `winget install MiKTeX.MiKTeX` (Windows), `sudo apt install texlive-latex-extra` (Linux). Run the installer again afterwards and it confirms the engine was found. |
+| `none` | No CV generation. The installer leaves the CV MCP server out of the config it prints. |
+
+Details are in the [overleaf-cv-agent README](https://github.com/AhmedKhalifa3/overleaf-cv-agent#-choose-where-cvs-compile-cv_backend).
 
 Then tune your search in `job-discovery-inbox/profile.yaml`.
 
@@ -242,8 +253,8 @@ Choose between rapid desktop triage or full autonomous AI conversation:
 
 3. **Dismiss or Tailor:**
    Tell Claude:
-   > *"Dismiss lead #2. For lead #1, tailor my CV and compile the PDF via Overleaf."*  
-   *The agent updates Notion status to `Dismissed` for #2, compiles a tailored PDF for #1, creates an application entry, archives the full job description in the Notion page body (preventing data loss if links expire), and attaches the compiled resume.*
+   > *"Dismiss lead #2. For lead #1, tailor my CV and compile the PDF."*  
+   *The agent updates Notion status to `Dismissed` for #2, compiles a tailored PDF for #1 (on Overleaf or locally, per `CV_BACKEND`), creates an application entry, archives the full job description in the Notion page body (preventing data loss if links expire), and attaches the compiled resume.*
 
 ---
 
