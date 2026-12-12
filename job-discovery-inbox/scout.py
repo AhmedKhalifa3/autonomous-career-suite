@@ -618,6 +618,17 @@ class ProfileScorer:
                         if oc not in self.physical_locations:
                             self.effective_out_of_scope.add(oc)
 
+        # Short aliases such as "ch", "at" or "de" must be whole tokens, so Switzerland
+        # doesn't accept "Chicago". Longer names still match inside words, e.g. in URLs.
+        sorted_phys = sorted(self.physical_locations, key=len, reverse=True)
+        self.physical_regex = re.compile(
+            "|".join(
+                (r"(?<!\w)" + re.escape(loc) + r"(?!\w)") if len(loc) <= 3 else re.escape(loc)
+                for loc in sorted_phys if loc
+            ) or r"(?!x)x",
+            re.IGNORECASE,
+        )
+
         sorted_oos = sorted(self.effective_out_of_scope, key=len, reverse=True)
         self.oos_regex = re.compile(
             r"\b(" + "|".join(re.escape(loc) for loc in sorted_oos) + r")\b",
@@ -708,6 +719,10 @@ class ProfileScorer:
             token = cdom.split(".")[0]
             if len(token) >= 2:
                 self.brand_tokens.add(token)
+
+    def mentions_physical_location(self, text: str) -> bool:
+        """True if text names one of the candidate's on-site locations."""
+        return bool(text) and bool(self.physical_regex.search(text))
 
     def score(
         self,
@@ -839,7 +854,7 @@ class ProfileScorer:
                     is_explicitly_out_of_scope = True
                 elif self.allows_remote:
                     is_allowed_location = True
-            elif any(pl in clean_loc for pl in self.physical_locations):
+            elif self.mentions_physical_location(clean_loc):
                 is_allowed_location = True
             elif self.oos_regex.search(clean_loc):
                 is_explicitly_out_of_scope = True
@@ -847,14 +862,14 @@ class ProfileScorer:
         # Check if title, url, or explicit location contains an out-of-scope city/country
         clean_url = re.sub(r"/[a-z]{2}[-_][a-z]{2}/", "/", url.lower())
         target_check = f"{lower_title} {clean_url} {clean_loc}".replace("-", " ")
-        if self.oos_regex.search(target_check) and not any(pl in target_check for pl in self.physical_locations):
+        if self.oos_regex.search(target_check) and not self.mentions_physical_location(target_check):
             is_explicitly_out_of_scope = True
 
         # If location was not explicit or was generic, check text and URL
         if not is_allowed_location and not is_explicitly_out_of_scope:
             lower_url = clean_url
 
-            if any(pl in text for pl in self.physical_locations) or any(pl in lower_url for pl in self.physical_locations):
+            if self.mentions_physical_location(text) or self.mentions_physical_location(lower_url):
                 is_allowed_location = True
             elif any(rw in text for rw in ("remote", "home office", "100% remote", "fully remote", "work from anywhere")):
                 restricted = re.search(r"\b(us\s+only|usa\s+only|united\s+states\s+only|uk\s+only|france\s+only|canada\s+only|latam\s+only|apac\s+only)\b", text)
@@ -866,7 +881,7 @@ class ProfileScorer:
             oos_match = re.search(r"\b(?:based\s+in|location\s*:\s*|office\s+in|located\s+in|jobs\s+in)\s+([a-zA-Z\s]{2,40})", text)
             if oos_match:
                 anchor = oos_match.group(1).strip().lower()
-                if self.oos_regex.search(anchor) and not any(pl in anchor for pl in self.physical_locations):
+                if self.oos_regex.search(anchor) and not self.mentions_physical_location(anchor):
                     is_explicitly_out_of_scope = True
 
 
@@ -1014,8 +1029,18 @@ def clean_role_title(title: str, custom_brands: Optional[List[str]] = None) -> s
     cleaned = cleaned.strip().strip('"\'“”')
     return cleaned.strip()
 
-def search_duckduckgo(query: str, timelimit: str = "w", max_results: int = 15) -> List[Dict[str, Any]]:
-    """Runs dork query using duckduckgo_search."""
+class SearchRateLimited(Exception):
+    """DuckDuckGo refused the query because of rate limiting."""
+
+
+def search_duckduckgo(
+    query: str, timelimit: str = "w", max_results: int = 15, raise_on_rate_limit: bool = False
+) -> List[Dict[str, Any]]:
+    """Runs dork query using duckduckgo_search.
+
+    With raise_on_rate_limit, a rate-limited query raises SearchRateLimited instead of
+    returning no results, so the caller can stop searching.
+    """
     jobs = []
     try:
         try:
@@ -1045,6 +1070,8 @@ def search_duckduckgo(query: str, timelimit: str = "w", max_results: int = 15) -
                         pass
                 elif "ratelimit" in err_str or "104" in err_str:
                     time.sleep(2.5)
+                    if raise_on_rate_limit:
+                        raise SearchRateLimited(str(e)) from e
                 else:
                     pass
 
@@ -1072,6 +1099,8 @@ def search_duckduckgo(query: str, timelimit: str = "w", max_results: int = 15) -
                     "location": loc_hint,
                     "source": "Search Dork"
                 })
+    except SearchRateLimited:
+        raise
     except ImportError:
         print("[Warning] duckduckgo_search not installed. Run: pip install duckduckgo_search")
     except Exception as e:
@@ -1244,7 +1273,12 @@ def run_scout(
                 print("\n⚠️ DuckDuckGo search rate limits reached. Advancing directly to tech job feeds...")
                 break
             print(f"🔎 Scanning: {q[:70]}...")
-            raw_results = search_duckduckgo(q, timelimit=timelimit)
+            try:
+                raw_results = search_duckduckgo(q, timelimit=timelimit, raise_on_rate_limit=True)
+                rate_limit_hits = 0
+            except SearchRateLimited:
+                rate_limit_hits += 1
+                raw_results = []
             time.sleep(0.8)
             for r in raw_results:
                 url = r.get("url", "")
@@ -1336,15 +1370,31 @@ def run_scout(
     print(f"📁 Saved results to '{OUTPUT_JSON_FILE}' and '{OUTPUT_MD_FILE}'.")
 
     # 3. Notion Sync (optional or automated)
-    if push_to_notion and discovered_jobs:
+    # Pushes every lead still waiting in the local inbox, not only this run's, so leads from a
+    # failed push or a local-only run are retried. Leads already in Notion are skipped, and
+    # pushed ones leave the local inbox, as they do when pushed from Career Cockpit.
+    if push_to_notion and all_local_jobs:
         print("\n📤 Pushing matches to Notion Database (as 'Wishlist')...")
         syncer = NotionJobSyncer()
         if syncer.is_configured():
-            pushed_count = 0
-            for job in discovered_jobs:
-                if syncer.push_job(job):
-                    pushed_count += 1
-            print(f"🎉 Successfully logged {pushed_count} jobs to Notion!")
+            try:
+                in_notion = syncer.get_all_job_urls() or set()
+            except Exception:
+                in_notion = set()
+            pushed_urls = set()
+            for job in all_local_jobs:
+                url = job.get("url")
+                if url and url in in_notion:
+                    continue
+                if syncer.push_job(job) and url:
+                    pushed_urls.add(url)
+            if pushed_urls:
+                pending = [j for j in all_local_jobs if j.get("url") not in pushed_urls]
+                with open(OUTPUT_JSON_FILE, "w", encoding="utf-8") as f:
+                    json.dump(pending, f, indent=2)
+                with open(OUTPUT_MD_FILE, "w", encoding="utf-8") as f:
+                    f.write(generate_markdown_report(pending))
+            print(f"🎉 Successfully logged {len(pushed_urls)} jobs to Notion!")
         else:
             print("[Info] Notion credentials not configured in .env. Skipping sync.")
 

@@ -133,3 +133,9 @@ def test_score_job_uses_given_scorer(scorer):
     assert scout.score_job("Backend Engineer", "Python", "Berlin", scorer=scorer) == scorer.score(
         "Backend Engineer", "Python", "Berlin"
     )
+
+
+def test_short_country_alias_does_not_match_inside_a_word(profile):
+    swiss = scout.ProfileScorer(profile, target_country="Switzerland")
+    assert swiss.score("Backend Engineer", "Python", "Chicago, United States") == -10
+    assert swiss.score("Backend Engineer", "Python", "Zürich, CH") > 0
