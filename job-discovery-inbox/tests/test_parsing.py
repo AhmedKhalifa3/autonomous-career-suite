@@ -82,7 +82,14 @@ def test_is_valid_job_url_accepts_custom_domains():
         ("Backend Engineer", "https://jobs.ashbyhq.com/umbrella/1", "Umbrella"),
         ("Software Engineer in Test @ Headout", "https://jobs.ashbyhq.com/headout/575a9f45", "Headout"),
         ("Veeva Systems - Software Engineer in Test", "https://jobs.lever.co/veeva/48dd28f0/apply", "Veeva Systems"),
-        ("Associate SDET", "https://jobs.smartrecruiters.com/nbcuniversal3/744000162180744-associate-sdet", "Nbcuniversal"),
+        ("Associate SDET", "https://jobs.smartrecruiters.com/nbcuniversal3/744000162180744-associate-sdet", "Nbcuniversal3"),
+        ("Associate SDET | NBCUniversal", "https://jobs.smartrecruiters.com/nbcuniversal3/744000162180744", "NBCUniversal"),
+        ("Software Engineer in Test @ Headout - Ashby", "https://jobs.ashbyhq.com/headout/575a9f45", "Headout"),
+        ("Backend Engineer", "https://jobs.lever.co/form3/123", "Form3"),
+        ("Forward Deployed Engineer | Forward", "https://jobs.ashbyhq.com/forward/1", "Forward"),
+        ("Backend Engineer | Acme", "https://acme.workable.com/j/ABC123/", "Acme"),
+        ("Backend Engineer", "https://acme.workable.com/j/ABC123/", "Acme"),
+        ("Backend Engineer", "https://apply.workable.com/acme-labs/j/ABC123/", "Acme Labs"),
         ("QA Engineer", "https://job-boards.greenhouse.io/acme-labs/jobs/123", "Acme Labs"),
         ("Backend Engineer", "https://acme.personio.de/job/1", "Acme"),
         ("Python Job", "https://www.stellenwerk.de/erlangen-nuernberg/job/1", "Stellenwerk (Erlangen Nuernberg)"),
@@ -116,6 +123,7 @@ def test_clean_role_title(raw, expected):
         ("Backend Engineer | Globex", "Globex", "Backend Engineer"),
         ("Backend Engineer at Acme", "Acme", "Backend Engineer"),
         ("Backend Engineer", "Acme", "Backend Engineer"),
+        ("Forward Deployed Engineer | Forward", "Forward", "Forward Deployed Engineer"),
         ("Acme", "Acme", "Acme"),  # never empties the role
     ],
 )
@@ -131,6 +139,8 @@ def test_strip_company_from_role(role, company, expected):
         ("https://jobs.lever.co/drivetrain/0b1c2d3e", False),
         ("https://jobs.ashbyhq.com/headout/575a9f45", False),
         ("https://acme.jobs.personio.de/job/1", False),  # not a slug-style host
+        ("https://acme.workable.com/j/ABC123/", False),  # company subdomain, not a path slug
+        ("https://apply.workable.com/acme/", True),
     ],
 )
 def test_is_ats_board_page(url, expected):
