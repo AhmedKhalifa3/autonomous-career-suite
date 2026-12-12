@@ -9,6 +9,10 @@
 [![Notion API](https://img.shields.io/badge/Integration-Notion%20API-000000.svg?logo=notion&logoColor=white)](https://developers.notion.com)
 [![Claude & Cursor](https://img.shields.io/badge/AI%20Clients-Claude%20%7C%20Cursor-D97706.svg?logo=anthropic&logoColor=white)](https://claude.ai)
 
+**In short:** a scout searches company career pages and ATS boards (Personio, Greenhouse, Lever, Ashby, plus a few job APIs) for roles that match your profile, scores each one, and drops the matches into a Notion inbox. You triage them in a desktop app or by chatting with Claude or Cursor, track the ones you pursue in a second Notion database, and can have a tailored one-page CV compiled for each application.
+
+**You need:** Python 3.10+, git, a free Notion account, and optionally an Overleaf account for CV tailoring and Claude Desktop or Cursor for the chat workflow.
+
 ---
 
 ## 🌟 The Vision
@@ -65,6 +69,25 @@ The **Autonomous Career Suite** completely automates this lifecycle by linking f
 
 ---
 
+## 📸 Screenshots
+
+<!--
+  Screenshots to add (save under docs/images/ and uncomment the lines below):
+  1. docs/images/cockpit-inbox.png        Career Cockpit, Discovery Inbox tab with a few scored leads
+  2. docs/images/cockpit-applications.png Career Cockpit, Active Applications tab
+  3. docs/images/claude-triage.png        Claude Desktop listing discovered jobs through the MCP server
+  4. docs/images/scout-demo.gif           A short GIF of a scout run streaming into the cockpit console
+  Blur or use test data: no real company contacts, API keys or database IDs.
+
+![Career Cockpit: Discovery Inbox](docs/images/cockpit-inbox.png)
+![Career Cockpit: Active Applications](docs/images/cockpit-applications.png)
+![Triage in Claude Desktop](docs/images/claude-triage.png)
+-->
+
+*Screenshots coming soon.*
+
+---
+
 ## ⚡ Quickstart
 
 Works on **macOS, Windows, and Linux**. You need **Python 3.10 or newer** and **git**.
@@ -110,13 +133,25 @@ It is safe to run again at any time, for example after `git pull --recurse-submo
 
 ---
 
-### 2. Configure Environment Variables
+### 2. Set up Notion
+
+The suite stores leads and applications in two Notion databases. Create a Notion integration, then let the setup script build both databases with every property the modules expect:
+
+```bash
+python3 scripts/create_notion_databases.py --parent "<link to an empty Notion page shared with your integration>"
+```
+
+**[docs/NOTION_SETUP.md](docs/NOTION_SETUP.md)** walks through it step by step, lists every property if you would rather create the databases by hand, and covers the common errors.
+
+---
+
+### 3. Configure Environment Variables
 
 Fill in your credentials in the `.env` file the installer created at the suite root. Every module reads it.
 
 * **`NOTION_API_KEY`**: Your Notion integration internal token.
-* **`NOTION_JOB_TRACKER_DB_ID`**: Main Applications database ID.
-* **`NOTION_DISCOVERED_JOBS_DB_ID`**: Discovery Inbox database ID.
+* **`NOTION_JOB_TRACKER_DB_ID`**: Job Applications database ID (the setup script prints it).
+* **`NOTION_DISCOVERED_JOBS_DB_ID`**: Job Discovery Inbox database ID (the setup script prints it).
 * **`OVERLEAF_PROJECT_ID`**: Your Overleaf resume project ID.
 * **`OVERLEAF_SESSION`**: Your Overleaf `overleaf_session2` browser cookie.
 
@@ -209,6 +244,12 @@ Choose between rapid desktop triage or full autonomous AI conversation:
    Tell Claude:
    > *"Dismiss lead #2. For lead #1, tailor my CV and compile the PDF via Overleaf."*  
    *The agent updates Notion status to `Dismissed` for #2, compiles a tailored PDF for #1, creates an application entry, archives the full job description in the Notion page body (preventing data loss if links expire), and attaches the compiled resume.*
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome, from bug reports to new job sources. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for how the umbrella repository and its four module repositories fit together, how to set up a dev environment, and where to send your pull request.
 
 ---
 
