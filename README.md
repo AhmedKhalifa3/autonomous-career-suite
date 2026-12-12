@@ -67,71 +67,72 @@ The **Autonomous Career Suite** completely automates this lifecycle by linking f
 
 ## ⚡ Quickstart
 
-### 1. Clone the Entire Suite (Including Submodules)
+Works on **macOS, Windows, and Linux**. You need **Python 3.10 or newer** and **git**.
+
+| OS | Get Python 3.10+ |
+| :--- | :--- |
+| macOS | `brew install python@3.12 python-tk@3.12`, or the installer from [python.org](https://www.python.org/downloads/). The Python 3.9 that ships with macOS is too old. |
+| Windows | `winget install Python.Python.3.12`, or the installer from [python.org](https://www.python.org/downloads/). |
+| Ubuntu / Debian | `sudo apt install python3 python3-venv python3-tk` |
+
+### 1. Install (one command)
+
+**macOS / Linux**
 
 ```bash
-git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git
-cd autonomous-career-suite
+git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git && cd autonomous-career-suite && ./install.sh
 ```
 
-*(If you already cloned without submodules, run: `git submodule update --init --recursive`)*
+**Windows (PowerShell)**
+
+```powershell
+git clone --recurse-submodules https://github.com/AhmedKhalifa3/autonomous-career-suite.git; cd autonomous-career-suite; powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+The installer:
+
+1. Finds a Python 3.10+ on your machine (set `PYTHON=/path/to/python` to pick one yourself).
+2. Fetches the 4 module submodules if they are missing.
+3. Creates a separate `.venv` in each module and installs its requirements. A `.venv` built with an older Python is rebuilt automatically.
+4. Creates `.env` and `job-discovery-inbox/profile.yaml` from their templates (existing files are never overwritten).
+5. Adds a **Career Cockpit** launcher: an app in `~/Applications` on macOS, a Start Menu shortcut on Windows, an app-menu entry on Linux.
+6. Prints the Claude Desktop / Cursor MCP config with the correct paths for your machine.
+
+It is safe to run again at any time, for example after `git pull --recurse-submodules`. Options:
+
+```bash
+./install.sh --only job-discovery-inbox notion-tracker-mcp   # set up some modules only
+./install.sh --no-launcher                                   # skip the desktop launcher
+./install.sh --recreate                                      # rebuild every .venv from scratch
+```
+
+(`quickstart.sh` still works and runs `install.sh`.)
 
 ---
 
 ### 2. Configure Environment Variables
 
-Copy the global configuration template:
+Fill in your credentials in the `.env` file the installer created at the suite root. Every module reads it.
 
-```bash
-cp .env.example .env
-```
-
-Fill in your API keys in `.env`:
 * **`NOTION_API_KEY`**: Your Notion integration internal token.
-* **`NOTION_DATABASE_ID`**: Main Applications database ID.
+* **`NOTION_JOB_TRACKER_DB_ID`**: Main Applications database ID.
 * **`NOTION_DISCOVERED_JOBS_DB_ID`**: Discovery Inbox database ID.
 * **`OVERLEAF_PROJECT_ID`**: Your Overleaf resume project ID.
-* **`OVERLEAF_SESSION_COOKIE`**: Your Overleaf authenticated session cookie.
+* **`OVERLEAF_SESSION`**: Your Overleaf `overleaf_session2` browser cookie.
+
+Then tune your search in `job-discovery-inbox/profile.yaml`.
 
 ---
 
-### 3. Setup All 4 Components
+### Manual setup (any OS)
 
-Run the automated setup script:
-
-```bash
-chmod +x quickstart.sh
-./quickstart.sh
-```
-
-Or manually initialize each module:
+If you prefer to set up a module by hand:
 
 ```bash
-# 1. Job Discovery Inbox
-cd job-discovery-inbox
-python3 -m venv .venv && source .venv/bin/activate
+cd job-discovery-inbox                 # or any other module
+python3 -m venv .venv                  # Windows: py -3 -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp profile.example.yaml profile.yaml
-cd ..
-
-# 2. Career Cockpit GUI (Desktop App)
-cd career-dashboard-gui
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-./install_desktop_app.sh   # Installs system launcher & desktop menu entry
-cd ..
-
-# 3. Notion Tracker MCP
-cd notion-tracker-mcp
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cd ..
-
-# 4. Overleaf CV Agent
-cd overleaf-cv-agent
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cd ..
 ```
 
 ---
@@ -142,10 +143,11 @@ You can launch the visual triage station directly:
 
 ```bash
 cd career-dashboard-gui
-./run.sh
+./run.sh        # macOS / Linux
+run.bat         # Windows (or double-click it)
 ```
 
-Or hit your system Super key and launch **Career Cockpit** from your applications menu.
+Or open **Career Cockpit** from Launchpad / Spotlight (macOS), the Start Menu (Windows), or your applications menu (Linux).
 
 * **Sub-25ms debounced search & tag filters** across roles, companies, locations, and match scores.
 * **1-Click promotion (`🚀 Move to Applications`)** to seamlessly promote leads to your tracking board.
@@ -156,7 +158,11 @@ Or hit your system Super key and launch **Career Cockpit** from your application
 
 ## 🤖 Claude Desktop & Cursor Integration
 
-Add `notion-tracker-mcp` to your Claude Desktop configuration (`~/.config/Claude/claude_desktop_config.json` on Linux, `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS):
+The installer prints this block with the real paths filled in. Add it to your Claude Desktop configuration:
+
+* **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+* **Windows**: `%APPDATA%\Claude\claude_desktop_config.json` (use `.venv\\Scripts\\python.exe` as the `command`)
+* **Linux**: `~/.config/Claude/claude_desktop_config.json`
 
 ```json
 {
@@ -166,7 +172,7 @@ Add `notion-tracker-mcp` to your Claude Desktop configuration (`~/.config/Claude
       "args": ["/absolute/path/to/autonomous-career-suite/notion-tracker-mcp/server.py"],
       "env": {
         "NOTION_API_KEY": "secret_your_notion_key",
-        "NOTION_DATABASE_ID": "your_applications_db_id",
+        "NOTION_JOB_TRACKER_DB_ID": "your_applications_db_id",
         "NOTION_DISCOVERED_JOBS_DB_ID": "your_discovery_inbox_db_id"
       }
     }
@@ -183,7 +189,7 @@ Now Claude Desktop and Cursor can directly execute the full discovery, triage, a
 Choose between rapid desktop triage or full autonomous AI conversation:
 
 ### Workflow A: Visual Desktop Cockpit
-1. **Launch Cockpit:** Open `Career Cockpit` from your app menu or `./run.sh`.
+1. **Launch Cockpit:** Open `Career Cockpit` from your app menu, or run `./run.sh` (`run.bat` on Windows).
 2. **Trigger Scout:** Click **`▶ Run Job Scout`** to scrape ATS boards and score new postings against `profile.yaml`.
 3. **Filter & Triage:** Inspect match scores, read full descriptions, and dismiss or archive irrelevant roles.
 4. **1-Click Promote:** Click **`🚀 Move to Applications`** to graduate the role to your active Kanban application tracker.
