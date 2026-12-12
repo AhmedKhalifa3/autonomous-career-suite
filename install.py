@@ -13,8 +13,9 @@ What it does:
   2. Fetches the 4 git submodules if they are missing.
   3. Creates a .venv in each module and installs its requirements.
   4. Creates .env and job-discovery-inbox/profile.yaml from their templates.
-  5. Adds a "Career Cockpit" launcher for your OS.
-  6. Prints the Claude Desktop / Cursor MCP config with the right paths.
+  5. Checks the CV backend (CV_BACKEND in .env): with "local", that a TeX engine is installed.
+  6. Adds a "Career Cockpit" launcher for your OS.
+  7. Prints the Claude Desktop / Cursor MCP config with the right paths.
 
 This file only uses the standard library, and keeps its syntax old enough
 that Python 3.6+ can at least print a clear "too old" message.
@@ -263,6 +264,52 @@ def setup_config():
         )
 
 
+def env_value(key, default=""):
+    """A value from the suite .env, or the CV module's own .env, which takes priority."""
+    value = default
+    for path in (os.path.join(ROOT, ".env"), os.path.join(ROOT, "overleaf-cv-agent", ".env")):
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith(key + "=") or line.startswith(key + " ="):
+                    value = line.split("=", 1)[1].split(" #")[0].strip().strip("'\"")
+    return os.environ.get(key) or value
+
+
+def cv_backend():
+    return (env_value("CV_BACKEND") or "overleaf").lower()
+
+
+def check_cv_backend():
+    """With CV_BACKEND=local, checks for a TeX engine. Never fails the install: the CV is optional."""
+    backend = cv_backend()
+    step("Checking the CV backend (CV_BACKEND=%s)" % backend)
+    if backend == "none":
+        ok("CV generation is turned off. The CV MCP server is left out of the config below.")
+        return
+    if backend != "local":
+        info("CVs compile on Overleaf. Set CV_BACKEND=local in .env to compile them on this computer instead,")
+        info("or CV_BACKEND=none to turn CV generation off.")
+        return
+    d = os.path.join(ROOT, "overleaf-cv-agent")
+    try:
+        proc = subprocess.run(
+            [venv_python(d), "main.py", "--check"], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
+    except OSError as exc:
+        warn("Could not check the CV backend: %s" % exc)
+        return
+    lines = proc.stdout.decode("utf-8", "replace").strip().splitlines() or ["(no output)"]
+    if proc.returncode == 0:
+        ok(lines[-1])
+        return
+    warn("No TeX engine yet, so CVs can't be compiled. The rest of the suite works without one.")
+    for line in lines[1:] if len(lines) > 1 else lines:
+        info(line)
+
+
 def ensure_icon(gui_dir):
     """Returns the path of assets/icon.png, generating it with Pillow if needed."""
     icon = os.path.join(gui_dir, "assets", "icon.png")
@@ -414,7 +461,7 @@ def print_next_steps(modules):
     if "notion-tracker-mcp" in modules:
         d = os.path.join(ROOT, "notion-tracker-mcp")
         servers["notion-job-tracker"] = {"command": venv_python(d), "args": [os.path.join(d, "server.py")]}
-    if "overleaf-cv-agent" in modules:
+    if "overleaf-cv-agent" in modules and cv_backend() != "none":
         d = os.path.join(ROOT, "overleaf-cv-agent")
         servers["overleaf-cv"] = {"command": venv_python(d), "args": [os.path.join(d, "server.py")]}
 
@@ -427,7 +474,7 @@ def print_next_steps(modules):
 
     step("Done! Next steps")
     print(
-        "\n  1. Put your Notion and Overleaf credentials in:\n"
+        "\n  1. Put your Notion credentials (and Overleaf's, if CV_BACKEND=overleaf) in:\n"
         "       %s\n"
         "  2. Edit your search criteria in:\n"
         "       %s\n"
@@ -511,6 +558,8 @@ def main():
             ok("tkinter is available.")
 
     setup_config()
+    if "overleaf-cv-agent" in modules:
+        check_cv_backend()
     if not args.no_launcher and "career-dashboard-gui" in modules:
         install_launcher(has_tk)
     print_next_steps(modules)

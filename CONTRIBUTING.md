@@ -11,7 +11,7 @@ This repository is the umbrella. The code lives in four modules, each in its own
 | `job-discovery-inbox/` | [job-discovery-inbox](https://github.com/AhmedKhalifa3/job-discovery-inbox) | Scout: searches ATS boards, scores postings against `profile.yaml`, pushes matches to Notion |
 | `career-dashboard-gui/` | [career-dashboard-gui](https://github.com/AhmedKhalifa3/career-dashboard-gui) | Career Cockpit desktop app (CustomTkinter) |
 | `notion-tracker-mcp/` | [notion-tracker-mcp](https://github.com/AhmedKhalifa3/notion-tracker-mcp) | MCP server for Claude Desktop and Cursor |
-| `overleaf-cv-agent/` | [overleaf-cv-agent](https://github.com/AhmedKhalifa3/overleaf-cv-agent) | Compiles a tailored LaTeX CV through Overleaf |
+| `overleaf-cv-agent/` | [overleaf-cv-agent](https://github.com/AhmedKhalifa3/overleaf-cv-agent) | Compiles a tailored LaTeX CV on Overleaf or locally (optional) |
 
 The umbrella repository holds the installer (`install.py`, `install.sh`, `install.ps1`), the shared `.env.example`, the setup script in `scripts/` and the docs.
 
