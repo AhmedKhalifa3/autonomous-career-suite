@@ -69,18 +69,18 @@ Create two full-page **table** databases and give them exactly these properties.
 | `Company` | Title | Company name | cockpit, MCP |
 | `Role` | Text | Job title. Must be Text, not Select. | cockpit, MCP |
 | `Job URL` | URL | Link to the posting | cockpit, MCP |
-| `Status` | **Select** | `Wishlist`, `Applied`, `Screening`, `Interview`, `Offer`, `Rejected` | cockpit, MCP |
+| `Status` | Select | `Wishlist`, `Applied`, `Screening`, `Interview`, `Offer`, `Rejected` | cockpit, MCP |
 | `Date Applied` | Date | Day you applied | cockpit, MCP |
 | `Location` | Text | Must be Text, not Select. | cockpit, MCP |
-| `Priority` | Select | `High`, `Medium`, `Low`. **Required by the cockpit**, which writes to a property named exactly `Priority`. | cockpit, MCP |
+| `Priority` | Select | `High`, `Medium`, `Low`. The cockpit reads and sets a property named exactly `Priority`. | cockpit, MCP |
 | `Domain` | Select | Filled from the role title, for example `AI / Machine Learning` or `Data Engineering` | MCP |
 | `Contact` | Text | Recruiter or referral. The cockpit reads a property named exactly `Contact`. | MCP |
 | `Next follow-up` | Date | When to chase. The cockpit reads a property named exactly `Next follow-up`. | MCP |
 | `CV` | Files & media | The tailored CV PDF | MCP, CV agent |
 | `Notes` | Text | Short notes. Longer notes and the full job description go in the page body. | cockpit, MCP |
 
-> [!IMPORTANT]
-> In **Job Applications**, `Status` must be a **Select** property, not Notion's built-in **Status** type. The MCP server writes it as a select, and Notion rejects that write on a Status property. The Discovery Inbox accepts either type, but Select is simpler: Notion adds missing Select options on its own, while Status options have to exist beforehand.
+> [!TIP]
+> Use a **Select** property for `Status` in both databases. Notion's built-in **Status** type works too, but Notion adds missing Select options on its own, while Status options have to exist before anything can be set to them. If you use the Status type, create every option listed above first.
 
 ## 3. Share the databases with the integration
 
@@ -147,8 +147,7 @@ Two things follow from this:
 | :--- | :--- |
 | `404 Could not find database` | Share the database (or its parent page) with your integration, step 3. |
 | `401 Unauthorized` | `NOTION_API_KEY` is wrong or was regenerated. Copy it again from the integration page. |
-| `Status is expected to be status` | Job Applications' `Status` is a Status property. Change its type to Select. |
-| Promote to Applications fails in the cockpit | Job Applications has no `Priority` Select property. Add it. |
+| Changing a status fails with an error about an invalid or missing option | `Status` uses Notion's Status type and that option is missing. Add the option in Notion, or switch the property to Select. |
 | Scout finds jobs but nothing reaches Notion | Check `NOTION_DISCOVERED_JOBS_DB_ID` and that the inbox is shared with the integration. If that variable is empty, the scout writes to the Job Applications database instead. |
 | The scout adds the same posting twice | The inbox needs a URL property whose name contains `url` or `link`; the scout uses it to skip postings it has already pushed. |
 | Score filter in the cockpit shows nothing | `Score` must be a Number property. |
