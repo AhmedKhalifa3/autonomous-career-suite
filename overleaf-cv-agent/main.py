@@ -92,18 +92,22 @@ def extract_latex(text: str) -> str:
     return text
 
 
-def read_latex(content: str) -> str:
-    """Clean LaTeX from either a path to a .tex file or the LaTeX text itself."""
-    if "\n" not in content and len(content) < 500 and os.path.isfile(content):
+def read_latex(content: str, allow_path: bool = True) -> str:
+    """Clean LaTeX from either a path to a .tex file or the LaTeX text itself.
+
+    With allow_path=False, content is always treated as LaTeX text and never opened as a file.
+    The MCP server uses that, so a tool argument can't make it read (or upload) a local file.
+    """
+    if allow_path and "\n" not in content and len(content) < 500 and os.path.isfile(content):
         with open(content, "r", encoding="utf-8") as f:
             content = f.read()
     return extract_latex(content)
 
 
-def upload_tex(project_id: str, content: str, name: str = "main.tex", api=None):
+def upload_tex(project_id: str, content: str, name: str = "main.tex", api=None, allow_path: bool = True):
     """Uploads LaTeX content to the Overleaf project. Accepts either a file path or raw LaTeX string."""
     api = api or get_api()
-    cleaned_content = read_latex(content)
+    cleaned_content = read_latex(content, allow_path=allow_path)
     root = api.project_get_files(project_id)
     api.project_upload_file(project_id, root.id, name, cleaned_content.encode("utf-8"))
 
@@ -174,6 +178,7 @@ def generate_cv(
     candidate_name: str = None,
     out_dir: str = "out",
     backend: str = None,
+    allow_path: bool = True,
 ) -> str:
     """Compile a CV PDF, on Overleaf or on this machine, depending on CV_BACKEND.
 
@@ -184,6 +189,7 @@ def generate_cv(
         candidate_name: Optional candidate name override. Defaults to CANDIDATE_NAME from .env.
         out_dir: Destination folder for the PDF.
         backend: Optional override of CV_BACKEND: 'overleaf', 'local' or 'none'.
+        allow_path: When False, latex_source is always LaTeX text, never a file path to read.
 
     Returns:
         The final path to the generated PDF.
@@ -195,7 +201,7 @@ def generate_cv(
         )
     if backend == "local":
         import local_compiler
-        tmp = local_compiler.compile_latex(read_latex(latex_source), out_dir=out_dir)
+        tmp = local_compiler.compile_latex(read_latex(latex_source, allow_path=allow_path), out_dir=out_dir)
         try:
             return rename_pdf(tmp, role, candidate_name=candidate_name)
         except Exception:
@@ -209,7 +215,7 @@ def generate_cv(
         )
 
     api = get_api()
-    upload_tex(pid, latex_source, api=api)
+    upload_tex(pid, latex_source, api=api, allow_path=allow_path)
     res = compile_project(pid, api=api)
     if res.get("status") != "success":
         raise RuntimeError(f"Overleaf compilation failed: {res}")

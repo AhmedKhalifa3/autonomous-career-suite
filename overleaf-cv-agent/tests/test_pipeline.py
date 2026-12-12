@@ -52,6 +52,26 @@ def test_upload_tex_reads_a_file_path(api, tmp_path):
     assert api.project_upload_file.call_args.args[3] == DOC.encode("utf-8")
 
 
+def test_upload_tex_never_opens_a_path_when_paths_are_off(api, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOKEN=abc", encoding="utf-8")
+    main.upload_tex("proj-1", str(secret), api=api, allow_path=False)
+    assert api.project_upload_file.call_args.args[3] == str(secret).encode("utf-8")
+
+
+def test_mcp_tool_treats_its_argument_as_text(api, pdf_download, tmp_path, monkeypatch):
+    import server
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOKEN=abc", encoding="utf-8")
+    monkeypatch.setattr(main, "get_api", lambda: api)
+    monkeypatch.setenv("OVERLEAF_PROJECT_ID", "proj-1")
+    monkeypatch.setattr(server, "PROJECT_ROOT", tmp_path)
+    server.compile_cv("AI Engineer", str(secret))
+    uploaded = api.project_upload_file.call_args.args[3]
+    assert b"TOKEN" not in uploaded and uploaded == str(secret).encode("utf-8")
+
+
 def test_compile_project_posts_with_csrf(api):
     res = main.compile_project("proj-1", api=api)
     url = api._get_session.return_value.post.call_args.args[0]
