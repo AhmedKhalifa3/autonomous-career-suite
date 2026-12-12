@@ -344,8 +344,17 @@ def check_cv_backend():
             info("Claude Desktop and Cursor may not see this shell's PATH. To be safe, add this line to .env:")
             info("    TEX_ENGINE=%s" % found)
         return
-    warn("No TeX engine yet, so CVs can't be compiled. The rest of the suite works without one.")
-    for line in lines[1:] if len(lines) > 1 else lines:
+    text = "\n".join(lines)
+    missing = "Install a TeX engine" in text or "none was found" in text or "no such program" in text
+    if missing:
+        warn("No TeX engine yet, so CVs can't be compiled. The rest of the suite works without one.")
+        shown = lines[1:] if len(lines) > 1 else lines
+    else:
+        # The engine exists, but it cannot be stopped from reading files outside the build folder
+        # (TeX Live 2026 on Windows). The check's own message says what to install instead.
+        warn("Local CV compiles are not safe with this TeX engine. The rest of the suite works without them.")
+        shown = lines
+    for line in shown:
         info(line)
 
 
