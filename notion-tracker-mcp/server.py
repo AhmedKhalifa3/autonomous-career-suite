@@ -13,6 +13,7 @@ if sys.version_info < (3, 10):
     )
 
 import os
+import re
 import mimetypes
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -31,7 +32,9 @@ def clean_id(raw_id: str) -> str:
     if not raw_id:
         return ""
     cleaned = raw_id.split("?")[0].rstrip("/").split("/")[-1].replace("-", "")
-    return cleaned
+    # Notion links end in "<Page-Title>-<32 hex id>": keep only the id.
+    match = re.search(r"[0-9a-fA-F]{32}$", cleaned)
+    return match.group(0) if match else cleaned
 
 NOTION_JOB_TRACKER_DB_ID = clean_id(NOTION_JOB_TRACKER_DB_ID)
 NOTION_DISCOVERED_JOBS_DB_ID = clean_id(NOTION_DISCOVERED_JOBS_DB_ID)
@@ -158,7 +161,7 @@ def inspect_database_schema(client: Client, db_id: str) -> Dict[str, Any]:
         _SCHEMA_CACHE[db_id] = schema
         return schema
     except Exception as e:
-        raise RuntimeError(f"Error inspecting Notion database ({db_id}): {str(e)}")
+        raise RuntimeError(f"Error inspecting Notion database ({db_id}): {str(e)}") from e
 
 def infer_domain(role: str) -> str:
     """Infers the technology or career domain based on the role title."""
@@ -573,8 +576,9 @@ def track_job_application(
             }
 
         if status_prop and status:
+            status_type = schema.get("status_type") or "select"
             properties[status_prop] = {
-                "select": {"name": status}
+                status_type: {"name": status}
             }
 
         if url_prop and job_url:
@@ -738,7 +742,7 @@ def attach_cv(company: str, cv_file_path: str, role: str = "") -> str:
                     p_role = get_page_role(p, role_prop) or "Role unspecified"
                     p_status = get_page_status(p, status_prop)
                     summary_lines.append(f"- **{p_role}** (`{p_status}`)")
-                summary_lines.append(f"\nPlease specify which role to attach this CV to.")
+                summary_lines.append("\nPlease specify which role to attach this CV to.")
                 return "\n".join(summary_lines)
 
         page_id = target_page["id"]
@@ -855,7 +859,7 @@ def update_job_status(
         client.pages.update(
             page_id=page_id,
             properties={
-                status_prop: {"select": {"name": new_status}}
+                status_prop: {(schema.get("status_type") or "select"): {"name": new_status}}
             }
         )
 
@@ -907,7 +911,7 @@ def list_job_applications(status_filter: str = "") -> str:
         if status_filter and status_prop:
             query_filter = {
                 "property": status_prop,
-                "select": {"equals": status_filter}
+                (schema.get("status_type") or "select"): {"equals": status_filter}
             }
 
         pages = query_database_pages(client, db_id, query_filter)
@@ -1269,7 +1273,7 @@ def generate_interview_prep(company: str, role: str = "") -> str:
             "- **AI / Agentic Integration:** When integrating LLMs or agent workflows, how do you manage latency, determinism, and fallback strategies?\n",
             "## 4. ❓ Smart Reverse-Interview Questions (To Ask Them)",
             f"- *\"What is the biggest engineering or infrastructure bottleneck the {matched_role} team is tackling this quarter?\"*",
-            f"- *\"How does the team balance shipping fast features versus maintaining code quality and technical debt?\"*",
+            "- *\"How does the team balance shipping fast features versus maintaining code quality and technical debt?\"*",
             "- *\"What does success look like in this role 90 days after joining?\"*"
         ]
 
