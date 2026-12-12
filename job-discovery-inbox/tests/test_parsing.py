@@ -79,7 +79,11 @@ def test_is_valid_job_url_accepts_custom_domains():
         ("Werkstudent Python bei Siemens", "https://jobs.siemens.com/1", "Siemens"),
         ("Backend Engineer | Globex", "https://example.com/1", "Globex"),
         ("Initech - Backend Engineer", "https://example.com/1", "Initech"),
-        ("Backend Engineer", "https://jobs.ashbyhq.com/umbrella/1", "Ashbyhq"),
+        ("Backend Engineer", "https://jobs.ashbyhq.com/umbrella/1", "Umbrella"),
+        ("Software Engineer in Test @ Headout", "https://jobs.ashbyhq.com/headout/575a9f45", "Headout"),
+        ("Veeva Systems - Software Engineer in Test", "https://jobs.lever.co/veeva/48dd28f0/apply", "Veeva Systems"),
+        ("Associate SDET", "https://jobs.smartrecruiters.com/nbcuniversal3/744000162180744-associate-sdet", "Nbcuniversal"),
+        ("QA Engineer", "https://job-boards.greenhouse.io/acme-labs/jobs/123", "Acme Labs"),
         ("Backend Engineer", "https://acme.personio.de/job/1", "Acme"),
         ("Python Job", "https://www.stellenwerk.de/erlangen-nuernberg/job/1", "Stellenwerk (Erlangen Nuernberg)"),
         ('Jane Doe on X: "We are hiring a backend engineer"', "https://x.com/janedoe/status/1", "Jane Doe"),
@@ -102,6 +106,40 @@ def test_extract_company_from_title(title, url, expected):
 )
 def test_clean_role_title(raw, expected):
     assert scout.clean_role_title(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "role, company, expected",
+    [
+        ("Veeva Systems - Software Engineer in Test", "Veeva Systems", "Software Engineer in Test"),
+        ("Software Engineer in Test @ Headout", "Headout", "Software Engineer in Test"),
+        ("Backend Engineer | Globex", "Globex", "Backend Engineer"),
+        ("Backend Engineer at Acme", "Acme", "Backend Engineer"),
+        ("Backend Engineer", "Acme", "Backend Engineer"),
+        ("Acme", "Acme", "Acme"),  # never empties the role
+    ],
+)
+def test_strip_company_from_role(role, company, expected):
+    assert scout.strip_company_from_role(role, company) == expected
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://jobs.lever.co/drivetrain", True),
+        ("https://boards.greenhouse.io/acme/jobs", True),
+        ("https://jobs.lever.co/drivetrain/0b1c2d3e", False),
+        ("https://jobs.ashbyhq.com/headout/575a9f45", False),
+        ("https://acme.jobs.personio.de/job/1", False),  # not a slug-style host
+    ],
+)
+def test_is_ats_board_page(url, expected):
+    assert scout.is_ats_board_page(url) is expected
+
+
+def test_board_landing_page_is_not_a_valid_dork_result():
+    assert not scout.is_valid_job_url("https://jobs.lever.co/drivetrain", is_dork=True)
+    assert scout.is_valid_job_url("https://jobs.lever.co/drivetrain/0b1c2d3e", is_dork=True)
 
 
 def test_markdown_report_escapes_pipes_and_badges_scores():

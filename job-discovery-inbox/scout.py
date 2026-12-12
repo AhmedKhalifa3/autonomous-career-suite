@@ -123,6 +123,66 @@ def fetch_job_page_text(url: str, timeout: int = 6) -> str:
     return ""
 
 
+# ATS hosts whose first path segment is the company's slug,
+# e.g. jobs.ashbyhq.com/<company>/<job-id> or jobs.lever.co/<company>/<job-id>.
+ATS_SLUG_HOSTS = ("ashbyhq.com", "lever.co", "greenhouse.io", "smartrecruiters.com", "workable.com")
+
+
+def _ats_slug_parts(url: str) -> Optional[List[str]]:
+    """Path segments of a URL on a slug-style ATS host, or None for any other host."""
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    host = parsed.netloc.lower().split(":")[0]
+    if not any(host == h or host.endswith("." + h) for h in ATS_SLUG_HOSTS):
+        return None
+    return [p for p in parsed.path.split("/") if p]
+
+
+def is_ats_board_page(url: str) -> bool:
+    """True for a company's job-board landing page on an ATS (jobs.lever.co/acme), not a single posting."""
+    parts = _ats_slug_parts(url)
+    if parts is None:
+        return False
+    return len(parts) < 2 or (len(parts) == 2 and parts[1].lower() in ("jobs", "careers"))
+
+
+def _humanize_slug(slug: str) -> str:
+    """Turns an ATS company slug into a display name: 'acme-labs' -> 'Acme Labs', 'nbcuniversal3' -> 'Nbcuniversal'."""
+    name = re.sub(r"\d+$", "", slug)
+    name = re.sub(r"[-_]+", " ", name).strip()
+    return name.title() if name else slug
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def company_from_ats_url(url: str, title: str = "") -> Optional[str]:
+    """Company name from a slug-style ATS URL. Prefers the title's spelling when one part of it matches the slug."""
+    parts = _ats_slug_parts(url)
+    if not parts:
+        return None
+    slug = _norm(re.sub(r"\d+$", "", parts[0]))
+    if not slug:
+        return None
+    for chunk in re.split(r"\s+(?:-|–|\||@|at)\s+", title):
+        n = _norm(chunk)
+        if n and (n.startswith(slug) or slug.startswith(n)):
+            return chunk.strip()
+    return _humanize_slug(parts[0])
+
+
+def strip_company_from_role(role: str, company: str) -> str:
+    """Removes the company name when the role still carries it:
+    'Acme - Backend Engineer', 'Backend Engineer @ Acme', 'Backend Engineer | Acme'."""
+    if not role or not company:
+        return role
+    c = re.escape(company.strip())
+    cleaned = re.sub(rf"^\s*{c}\s*(?:-|–|\||:)\s*", "", role, flags=re.IGNORECASE)
+    cleaned = re.sub(rf"\s*(?:@|\bat\b|-|–|\|)\s*{c}\s*$", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip() or role
+
+
 def is_valid_job_url(
     url: str,
     is_dork: bool = False,
@@ -153,6 +213,10 @@ def is_valid_job_url(
             effective_allowed.update(d.lower() for d in custom_domains)
 
         if not any(d in host for d in effective_allowed):
+            return False
+
+        # A company's job-board landing page lists many jobs; it is not a posting
+        if is_ats_board_page(url):
             return False
 
         # Generic reject for bare landing/nav/info pages
@@ -967,12 +1031,17 @@ def extract_company_from_title(title: str, url: str) -> str:
             return f"@{handle_match.group(1)}"
         return "X / Twitter"
 
-    # Check for "bei <Company>" (German) or "at <Company>" (English) in job title
-    comp_match = re.search(r'\b(?:bei|at)\s+([A-Z0-9][A-Za-z0-9&_\.\s\-]{1,30})(?:[.,\n\r"\'!?:;/|]|$)', title, re.IGNORECASE)
+    # Check for "bei <Company>" (German), "at <Company>" or "@ <Company>" (English) in job title
+    comp_match = re.search(r'(?:\b(?:bei|at)\s+|@\s*)([A-Z0-9][A-Za-z0-9&_\.\s\-]{1,30})(?:[.,\n\r"\'!?:;/|]|$)', title, re.IGNORECASE)
     if comp_match:
         c_found = comp_match.group(1).strip()
         if c_found.lower() not in ('home', 'uns', 'all', 'any', 'the', 'stellenwerk', 'fau'):
             return c_found
+
+    # ATS URLs carry the company slug: jobs.ashbyhq.com/<company>/..., jobs.lever.co/<company>/...
+    ats_company = company_from_ats_url(url, title)
+    if ats_company:
+        return ats_company
 
     # Common formats: "Role at Company", "Company - Role", "Role | Company"
     if " at " in title:
@@ -1098,8 +1167,8 @@ def search_duckduckgo(
                 url = r.get("href", "")
                 body = r.get("body", "")
 
-                role = clean_role_title(title)
                 company = extract_company_from_title(title, url)
+                role = strip_company_from_role(clean_role_title(title), company)
 
                 jobs.append({
                     "company": company,
