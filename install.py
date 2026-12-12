@@ -277,12 +277,13 @@ def env_value(key, default=""):
                     line = line[len("export "):].lstrip()
                 name, sep, rest = line.partition("=")
                 if sep and name.strip() == key:
-                    value = rest.split(" #")[0].strip().strip("'\"")
+                    value = rest.split(" #")[0].strip().strip("'\"").strip()
     return os.environ.get(key) or value
 
 
 def cv_backend():
-    return (env_value("CV_BACKEND") or "overleaf").lower()
+    # Same normalisation as overleaf-cv-agent's get_backend().
+    return (env_value("CV_BACKEND").strip().strip("'\"").strip() or "overleaf").lower()
 
 
 def check_cv_backend():
