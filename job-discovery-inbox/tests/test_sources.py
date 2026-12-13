@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+import posting_check
 import scout
 
 
@@ -159,9 +160,19 @@ def test_search_duckduckgo_parses_results(fake_ddgs):
     assert fake_ddgs["queries"][0][1]["timelimit"] == "d"
 
 
-def test_search_duckduckgo_falls_back_to_week_for_empty_day(fake_ddgs):
+def test_search_duckduckgo_falls_back_to_week_then_any_time_for_empty_day(fake_ddgs):
     scout.search_duckduckgo('site:jobs.lever.co "Backend Engineer"', timelimit="d")
-    assert [kw["timelimit"] for _, kw in fake_ddgs["queries"]] == ["d", "w"]
+    assert [kw.get("timelimit") for _, kw in fake_ddgs["queries"]] == ["d", "w", None]
+
+
+def test_search_duckduckgo_drops_week_filter_for_empty_site_dork(fake_ddgs):
+    scout.search_duckduckgo('site:jobs.lever.co "Backend Engineer"', timelimit="w")
+    assert [kw.get("timelimit") for _, kw in fake_ddgs["queries"]] == ["w", None]
+
+
+def test_search_duckduckgo_keeps_week_filter_for_plain_queries(fake_ddgs):
+    scout.search_duckduckgo('"Backend Engineer" Berlin', timelimit="w")
+    assert [kw.get("timelimit") for _, kw in fake_ddgs["queries"]] == ["w"]
 
 
 # --- End-to-end run ---------------------------------------------------------
@@ -184,6 +195,8 @@ def offline_feeds(monkeypatch):
     monkeypatch.setattr(scout, "fetch_remotive_jobs", lambda: [dict(j) for j in feeds["remotive"]])
     monkeypatch.setattr(scout, "search_duckduckgo", lambda *a, **k: [])
     monkeypatch.setattr(scout, "fetch_job_page_text", lambda url: "")
+    # Posting checks hit the network; by default they can't tell, so every lead is kept.
+    monkeypatch.setattr(scout, "check_posting", lambda url: posting_check.PostingInfo(reason="offline"))
     monkeypatch.setattr(scout.time, "sleep", lambda s: None)
     return feeds
 

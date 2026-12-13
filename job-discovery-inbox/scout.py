@@ -36,6 +36,7 @@ from config import (
     resolve_blocked_domains
 )
 from notion_sync import NotionJobSyncer
+from posting_check import CLOSED, check_posting, work_permit_problem
 
 SEEN_JOBS_FILE = "seen_jobs.json"
 OUTPUT_JSON_FILE = "discovered_jobs.json"
@@ -1193,6 +1194,15 @@ def search_duckduckgo(
                 except Exception as fallback_err:
                     _raise_if_rate_limited(fallback_err, raise_on_rate_limit)
 
+            # DuckDuckGo's date filter often returns nothing at all for site: dorks.
+            # Search without it; verify_posting drops postings that have closed.
+            if not results and tl in ("d", "w") and "site:" in query:
+                try:
+                    time.sleep(0.5)
+                    results = list(ddgs.text(query, max_results=max_results, region="de-de"))
+                except Exception as fallback_err:
+                    _raise_if_rate_limited(fallback_err, raise_on_rate_limit)
+
             for r in results:
                 title = r.get("title", "")
                 url = r.get("href", "")
@@ -1329,6 +1339,38 @@ def generate_markdown_report(jobs: List[Dict[str, Any]]) -> str:
     lines.append("3. **Apply:** Submit application and track status.")
     return "\n".join(lines)
 
+ATS_SITE_NAMES = {"ashbyhq", "ashby", "smartrecruiters", "lever", "greenhouse", "personio", "workday",
+                   "workable", "recruitee", "teamtailor", "jobicy", "remotive", "arbeitnow", "unknown", ""}
+
+
+def verify_posting(job: Dict[str, Any], scorer: "ProfileScorer", work_countries: List[str]) -> Optional[str]:
+    """Looks the posting up at its source and updates the job in place.
+
+    Returns why the job should be dropped (closed, or somewhere the candidate
+    can't work), or None to keep it. A check that can't reach the posting keeps
+    the job, marked as unverified.
+    """
+    info = check_posting(job.get("url", ""))
+    if info.status == CLOSED:
+        return f"closed ({info.reason})"
+
+    # Search snippets guess the location from the query, so only trust a
+    # location the feed gave us or the posting itself states.
+    fallback_location = "" if job.get("source") == "Search Dork" else job.get("location", "")
+    problem = work_permit_problem(info, work_countries, fallback_location=fallback_location)
+    if problem:
+        return problem
+
+    if info.location:
+        job["location"] = info.location
+    if info.company and (job.get("company", "").strip().lower() in ATS_SITE_NAMES):
+        job["company"] = info.company
+    if info.text:
+        job["full_text"] = info.text[:15000]
+    job["posting_check"] = info.status if info.status != "unknown" else f"unverified ({info.reason})"
+    return None
+
+
 def run_scout(
     categories: List[str],
     timelimit: str = "w",
@@ -1344,7 +1386,7 @@ def run_scout(
     print(f"\n🚀 Running Job Scout for categories: {', '.join(categories)}")
     if clean_country:
         print(f"🌍 Country filter: {clean_country}")
-    print(f"⏱️  Time filter: {'Past 24 hours' if timelimit == 'd' else 'Past week'}")
+    print(f"⏱️  Time filter: {({'d': 'Past 24 hours', 'w': 'Past week', 'm': 'Past month'}).get(timelimit, 'Any time')}")
     if rescan:
         print("🔄 Rescan mode enabled: evaluating all postings without seen cache restrictions.")
 
@@ -1371,6 +1413,23 @@ def run_scout(
                 pass
 
     discovered_jobs: List[Dict[str, Any]] = []
+    work_countries = list((profile_data or ACTIVE_PROFILE).get("work_countries", []) or [])
+    dropped: Dict[str, List[str]] = {}
+
+    def _keep_after_check(job: Dict[str, Any], is_dork: bool) -> bool:
+        reason = verify_posting(job, scorer, work_countries)
+        if reason:
+            dropped.setdefault(reason.split(" (")[0].split(" with ")[0], []).append(
+                f"{job.get('company', '?')} - {job.get('role', '?')}: {reason}")
+            return False
+        rescored = score_job(job["role"], job.get("snippet", ""), job.get("location", ""), url=job.get("url", ""),
+                             is_dork=is_dork, full_text=job.get("full_text", ""), scorer=scorer)
+        if rescored < 3:
+            dropped.setdefault("low score after reading the posting", []).append(
+                f"{job.get('company', '?')} - {job.get('role', '?')}: score {rescored}")
+            return False
+        job["score"] = rescored
+        return True
 
     # 1. Search Dorks
     rate_limit_hits = 0
@@ -1407,10 +1466,11 @@ def run_scout(
                 # Step 3: Full rescore with full text
                 final_score = score_job(r["role"], r["snippet"], r["location"], url=url, is_dork=True, full_text=full_text, scorer=scorer)
                 if final_score >= 3:
+                    seen_urls.add(url)
                     r["score"] = final_score
                     r["category"] = cat
-                    discovered_jobs.append(r)
-                    seen_urls.add(url)
+                    if _keep_after_check(r, is_dork=True):
+                        discovered_jobs.append(r)
 
     # 2. Free Job APIs (Arbeitnow & Jobicy & Remotive)
     if include_apis:
@@ -1441,10 +1501,21 @@ def run_scout(
 
             score = score_job(r["role"], r["snippet"], r["location"], url=url, full_text=full_text, scorer=scorer)
             if score >= 3:
+                seen_urls.add(url)
                 r["score"] = score
                 r["category"] = "api_feed"
-                discovered_jobs.append(r)
-                seen_urls.add(url)
+                if _keep_after_check(r, is_dork=False):
+                    discovered_jobs.append(r)
+
+    if dropped:
+        total = sum(len(v) for v in dropped.values())
+        print(f"\n🧹 Dropped {total} matches after checking the postings:")
+        for reason, items in dropped.items():
+            print(f"   • {reason}: {len(items)}")
+            for item in items[:5]:
+                print(f"       - {item}")
+            if len(items) > 5:
+                print(f"       … and {len(items) - 5} more")
 
 
     # Sort descending by match score

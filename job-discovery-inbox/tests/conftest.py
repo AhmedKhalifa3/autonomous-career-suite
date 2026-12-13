@@ -2,6 +2,7 @@
 
 import pytest
 
+import posting_check
 import scout
 
 
@@ -13,6 +14,7 @@ def _isolate(monkeypatch, tmp_path):
     # run_scout writes seen_jobs.json and discovered_jobs.* to the working directory.
     monkeypatch.chdir(tmp_path)
     scout._PAGE_CACHE.clear()
+    posting_check.clear_cache()
 
 
 @pytest.fixture

@@ -12,6 +12,7 @@
 * 📋 **Configurable Candidate Profile (`profile.yaml`):** Define your target job titles, core tech stack, desired locations (remote, country, city), and negative exclusion keywords.
 * 🧠 **Smart Relevance Scoring:** Automatically calculates a match score for each opportunity based on your skills, title relevance, and location preferences while penalizing disqualifiers.
 * 🌐 **Direct Tech Job Feeds:** Ingests freshly published engineering postings from developer APIs (Arbeitnow, Jobicy) alongside search dorks.
+* ✅ **Posting Check:** Before keeping a match, looks the posting up at its source (the Ashby, Lever, Greenhouse, SmartRecruiters and Personio APIs, or the page itself) to drop postings that have closed, record the real location and company, and, when `work_countries` is set in the profile, drop jobs you'd need a work permit for unless the posting offers visa sponsorship (relocation help alone doesn't count). The run ends with a list of what was dropped and why.
 * ⚡ **Zero-Duplicate Memory:** Maintains a local persistent cache (`seen_jobs.json`) to guarantee you never get alerted for the same posting twice.
 * 📥 **Native Notion Sync:** Seamlessly syncs new leads into a dedicated **Job Discovery Inbox** Notion database with mapped fields (Company, Role, URL, Score, Category, Notes, Status).
 * 🤖 **Pairs with AI Career Pipeline:** Designed to connect directly with [notion-tracker-mcp](../notion-tracker-mcp/README.md) and [overleaf-cv-agent](../overleaf-cv-agent/README.md) for automated CV tailoring and application tracking.
@@ -90,6 +91,10 @@ skills:
 locations:
   - "Remote"
   - "Europe"
+  - "Germany"
+
+# Countries you can work in without a visa (optional; enables the work-permit check)
+work_countries:
   - "Germany"
 
 # Immediate Disqualification Keywords
