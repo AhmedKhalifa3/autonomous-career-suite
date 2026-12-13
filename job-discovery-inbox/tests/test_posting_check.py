@@ -37,7 +37,7 @@ class FakeSession:
 
 
 def sponsorship(text):
-    return scout.check_relocation_sponsorship(text)
+    return pc.offers_visa_sponsorship(text)
 
 
 # --- Countries ---------------------------------------------------------------
@@ -53,6 +53,9 @@ def sponsorship(text):
     ("Leuven, Belgium", {"belgium"}),
     ("Málaga, Spain", {"spain"}),
     ("30 Rockefeller Plaza, New York, NY", {"united states"}),
+    ("Remote U.S.", {"united states"}),
+    ("London UK", {"united kingdom"}),
+    ("Bordeaux, FR", {"france"}),
     ("Remote / Specified in JD", set()),
     ("Remote", set()),
 ])
@@ -80,6 +83,15 @@ def test_ashby_job_on_board_is_open_with_location():
     assert info.countries == {"india"}
     assert info.location == "Bengaluru (Hybrid)"
     assert "automation" in info.text
+
+
+def test_ashby_board_is_fetched_once_per_company():
+    board = _res(payload={"jobs": [{"id": "a1", "location": "Berlin", "isListed": True},
+                                   {"id": "b2", "location": "Munich", "isListed": True}]})
+    s = FakeSession({"api.ashbyhq.com/posting-api/job-board/acme": board})
+    assert pc.check_posting("https://jobs.ashbyhq.com/acme/a1", s).countries == {"germany"}
+    assert pc.check_posting("https://jobs.ashbyhq.com/acme/b2", s).countries == {"germany"}
+    assert len(s.calls) == 1
 
 
 def test_ashby_job_missing_from_board_is_closed():
@@ -246,6 +258,30 @@ def test_job_abroad_with_visa_sponsorship_is_kept():
     info = pc.PostingInfo(status=pc.OPEN, countries={"netherlands"},
                           text="We offer visa sponsorship and relocation support.")
     assert pc.work_permit_problem(info, ["Germany"], sponsorship) is None
+
+
+def test_relocation_help_alone_is_not_sponsorship():
+    info = pc.PostingInfo(status=pc.OPEN, countries={"france"},
+                          text="Benefits include parental leave, relocation support and meal allowances.")
+    assert pc.work_permit_problem(info, ["Germany"]) is not None
+
+
+def test_visa_sponsorship_where_applicable_is_kept():
+    info = pc.PostingInfo(status=pc.OPEN, countries={"france"},
+                          text="Relocation assistance is provided, including visa sponsorship where applicable.")
+    assert pc.work_permit_problem(info, ["Germany"]) is None
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("We sponsor work visas for this role.", True),
+    ("Support with your visa application.", True),
+    ("Blue Card support available.", True),
+    ("We are unable to offer visa sponsorship.", False),
+    ("We do not provide visa support.", False),
+    ("Relocation package included.", False),
+])
+def test_offers_visa_sponsorship(text, expected):
+    assert pc.offers_visa_sponsorship(text) is expected
 
 
 def test_explicit_no_sponsorship_wins():

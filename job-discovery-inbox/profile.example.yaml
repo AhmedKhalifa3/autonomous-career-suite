@@ -32,7 +32,7 @@ locations:
 
 # Countries you may already work in without a visa (Optional).
 # When set, the scout looks each match up at its source and drops postings
-# based only in other countries unless they offer visa sponsorship or relocation,
+# based only in other countries unless they offer visa sponsorship (relocation help alone isn't enough),
 # and postings that require existing work authorization elsewhere.
 # Leave it empty to skip this check.
 work_countries: []

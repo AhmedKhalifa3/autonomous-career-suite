@@ -174,6 +174,9 @@ _US_STATES = frozenset(
 )
 _US_STATE_RE = re.compile(r",\s*(" + "|".join(sorted(_US_STATES)) + r")\b(?!\s*[a-z])")
 
+_UPPER_CODES = {"US": "united states", "USA": "united states", "UK": "united kingdom"}
+_UPPER_CODE_RE = re.compile(r"(?<![A-Za-z.])(U\.S\.A\.|U\.S\.|U\.K\.|USA|US|UK)(?![A-Za-z])")
+
 _NAME_RE = re.compile(
     r"(?<![\w])(" + "|".join(sorted((re.escape(n) for n in list(_NAME_TO_COUNTRY) + list(_CITY_TO_COUNTRY)),
                                     key=len, reverse=True)) + r")(?![\w])",
@@ -201,6 +204,9 @@ def countries_in(location: str) -> Set[str]:
     for m in _NAME_RE.finditer(location):
         word = m.group(1).lower()
         found.add(_NAME_TO_COUNTRY.get(word) or _CITY_TO_COUNTRY[word])
+    # "Remote U.S.", "London UK": upper-case codes inside a longer location.
+    for m in _UPPER_CODE_RE.finditer(location):
+        found.add(_UPPER_CODES[m.group(1).replace(".", "")])
     # "Austin, TX": a US state code, but only when nothing else names a country,
     # so "Berlin, DE" stays Germany rather than Delaware.
     if not found and _US_STATE_RE.search(location):
@@ -282,6 +288,21 @@ def _get(session, url: str, **kwargs):
     return session.get(url, headers=HEADERS, timeout=TIMEOUT, **kwargs)
 
 
+# Ashby boards and Personio feeds list every job a company has, so one fetch
+# serves all of that company's matches in a run.
+_BOARD_CACHE: Dict[str, Any] = {}
+
+
+def clear_cache() -> None:
+    _BOARD_CACHE.clear()
+
+
+def _cached_get(session, url: str):
+    if url not in _BOARD_CACHE:
+        _BOARD_CACHE[url] = _get(session, url)
+    return _BOARD_CACHE[url]
+
+
 def _join_locations(parts: Iterable[str]) -> str:
     seen: List[str] = []
     for p in parts:
@@ -300,7 +321,7 @@ def _with_workplace(location: str, workplace: str) -> str:
 
 
 def check_ashby(session, org: str, job_id: str) -> PostingInfo:
-    res = _get(session, f"https://api.ashbyhq.com/posting-api/job-board/{org}")
+    res = _cached_get(session, f"https://api.ashbyhq.com/posting-api/job-board/{org}")
     if res.status_code != 200:
         return PostingInfo(reason=f"Ashby board returned HTTP {res.status_code}", checked_with="ashby")
     jobs = res.json().get("jobs", []) or []
@@ -404,7 +425,7 @@ def check_personio(session, host: str, job_id: str) -> PostingInfo:
     if page.status_code in (404, 410):
         return PostingInfo(status=CLOSED, reason="Personio says the posting no longer exists",
                            checked_with="personio")
-    feed = _get(session, f"https://{host}/xml?language=en")
+    feed = _cached_get(session, f"https://{host}/xml?language=en")
     if feed.status_code != 200:
         if page.status_code == 200:
             return _from_page_html(page.text, checked_with="personio")
@@ -559,6 +580,13 @@ _AUTH_RE = re.compile(
     r"\s+(?:the\s+)?([A-Za-zÀ-ÿ .]{2,30})",
     re.IGNORECASE,
 )
+_VISA_SPONSOR_RE = re.compile(
+    r"visa\s+sponsorship|sponsor(?:s|ing)?\s+(?:your\s+|work\s+|the\s+)?(?:visas?|work\s+permits?)|"
+    r"visa\s+(?:support|assistance|help)|(?:support|help|assistance)\s+with\s+(?:your\s+|the\s+)?"
+    r"(?:visa|work\s+permit|immigration)|work\s+permit\s+(?:support|assistance|sponsorship)|"
+    r"immigration\s+support|blue\s+card\s+(?:support|sponsorship|application)",
+    re.IGNORECASE,
+)
 _NO_SPONSOR_RE = re.compile(
     r"(no|not|unable\s+to|cannot|can't|do\s+not|does\s+not|won't|will\s+not)\s+(offer\s+|provide\s+)?"
     r"(visa\s+)?sponsor(ship)?",
@@ -574,16 +602,29 @@ def required_work_countries(text: str) -> Set[str]:
     return found
 
 
+def offers_visa_sponsorship(text: str) -> bool:
+    """True when the posting offers help with a visa or work permit.
+
+    Relocation help alone doesn't count: it doesn't give you the right to work.
+    """
+    for m in _VISA_SPONSOR_RE.finditer(text or ""):
+        prefix = text[max(0, m.start() - 40):m.start()].lower()
+        if re.search(r"\b(no|not|cannot|can't|unable\s+to|without|don't|do\s+not|does\s+not)\b[\w\s]{0,20}$", prefix):
+            continue
+        return True
+    return False
+
+
 def work_permit_problem(
     info: PostingInfo,
     work_countries: Iterable[str],
-    offers_sponsorship: Callable[[str], bool],
+    offers_sponsorship: Callable[[str], bool] = offers_visa_sponsorship,
     fallback_location: str = "",
 ) -> Optional[str]:
     """Why the candidate can't take this job, or None.
 
     `work_countries` are the countries the candidate may already work in. A job
-    elsewhere is kept only if the posting offers visa sponsorship or relocation.
+    elsewhere is kept only if the posting offers visa or work-permit sponsorship.
     Unknown locations are kept: the check only rules out what it can see.
     """
     allowed = {canonical_country(c) or c.strip().lower() for c in work_countries if c and c.strip()}

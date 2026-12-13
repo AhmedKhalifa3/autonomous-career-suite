@@ -1357,7 +1357,7 @@ def verify_posting(job: Dict[str, Any], scorer: "ProfileScorer", work_countries:
     # Search snippets guess the location from the query, so only trust a
     # location the feed gave us or the posting itself states.
     fallback_location = "" if job.get("source") == "Search Dork" else job.get("location", "")
-    problem = work_permit_problem(info, work_countries, check_relocation_sponsorship, fallback_location)
+    problem = work_permit_problem(info, work_countries, fallback_location=fallback_location)
     if problem:
         return problem
 
