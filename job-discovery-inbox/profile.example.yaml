@@ -30,6 +30,14 @@ locations:
   - "Germany"
   - "United States"
 
+# Countries you may already work in without a visa (Optional).
+# When set, the scout looks each match up at its source and drops postings
+# based only in other countries unless they offer visa sponsorship or relocation,
+# and postings that require existing work authorization elsewhere.
+# Leave it empty to skip this check.
+work_countries: []
+#  - "Germany"
+
 # Target Companies & Career Websites to Track Specially (Optional)
 # Accepts career site domains (e.g. 'jobs.siemens.com', 'bmwgroup.jobs') or company names (e.g. 'Siemens', 'Celonis')
 # Postings from these sites will be scraped directly and awarded a +3 priority score boost.
