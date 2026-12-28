@@ -95,6 +95,27 @@ COUNTRY_HUB_MAP = {
     "canada": ["Toronto", "Vancouver", "Montreal", "Waterloo"],
 }
 
+def spread_queries(queries: List[str]) -> List[str]:
+    """Orders queries so that a scan limited to the first N still covers every role.
+
+    Queries that differ only in their site are one group. The first round takes one query from
+    each group, each from a different site, the next round the second one, and so on. Searches
+    that exist for a single site only come last, in their original order.
+    """
+    groups: Dict[str, List[str]] = {}
+    for query in dict.fromkeys(queries):
+        phrase = " ".join(part for part in query.split() if not part.startswith("site:"))
+        groups.setdefault(phrase, []).append(query)
+    shared = [group for group in groups.values() if len(group) > 1]
+    single = [group[0] for group in groups.values() if len(group) == 1]
+    ordered: List[str] = []
+    for round_no in range(max((len(group) for group in shared), default=0)):
+        for i, group in enumerate(shared):
+            if round_no < len(group):
+                ordered.append(group[(round_no + i) % len(group)])
+    return ordered + single
+
+
 def generate_search_dorks(profile: Dict[str, Any], country: str = None) -> Dict[str, List[str]]:
     """Generates clean ATS search dorks based on candidate profile and optional target country."""
     roles = profile.get("target_roles", [])
@@ -218,6 +239,7 @@ def generate_search_dorks(profile: Dict[str, Any], country: str = None) -> Dict[
     if custom_queries:
         queries_by_category["all_roles"].extend(custom_queries)
 
+    queries_by_category["all_roles"] = spread_queries(queries_by_category["all_roles"])
     return queries_by_category
 
 # Exported search queries

@@ -89,6 +89,7 @@ def test_discovery_schema_is_mapped(notion):
         "location_prop": "Location",
         "score_prop": "Match Score",
         "category_prop": "Category",
+        "category_type": "select",
         "notes_prop": "Notes",
         "date_prop": "Date Found",
         "priority_prop": None,
@@ -223,3 +224,147 @@ def test_remove_local_lead_waits_for_a_running_scout(notion, tmp_path, monkeypat
     monkeypatch.setattr(backend, "scout_is_running", lambda: True)
     assert backend.remove_local_lead("https://a.test") is False
     assert len(backend.load_local_discovered_jobs()) == 1
+
+
+def _application(page_id, company, role, stage="Applied", url=None):
+    return {"id": page_id, "properties": {
+        "Company": {"type": "title", "title": [{"plain_text": company}]},
+        "Position": {"type": "rich_text", "rich_text": [{"plain_text": role}]},
+        "Stage": {"type": "select", "select": {"name": stage}},
+        "Link": {"type": "url", "url": url},
+    }}
+
+
+def _tracker_has(notion, *pages):
+    """Answers tracker queries the way Notion does: URL equals, or company contains."""
+    def query(path, method, body):
+        rule = body["filter"]
+        if rule["property"] == "Link":
+            found = [p for p in pages if p["properties"]["Link"]["url"] == rule["url"]["equals"]]
+        else:
+            wanted = rule["title"]["contains"].lower()
+            found = [p for p in pages if wanted in p["properties"]["Company"]["title"][0]["plain_text"].lower()]
+        return {"results": found, "has_more": False}
+    notion.request.side_effect = query
+
+
+@pytest.mark.parametrize("lead", [
+    {"company": "Other name", "role": "Other", "url": "https://a.test"},
+    {"company": "acme", "role": "qa  engineer", "url": "https://elsewhere.test"},
+])
+def test_promote_does_not_duplicate_an_application(notion, lead):
+    _tracker_has(notion, _application("app1", "Acme", "QA Engineer", "Interview", "https://a.test"))
+    assert backend.promote_lead_to_application(lead) == "exists"
+    notion.pages.create.assert_not_called()
+    notion.pages.update.assert_not_called()
+
+
+@pytest.mark.parametrize("company, role", [("Acme", "Backend Engineer"), ("Acm", "QA Engineer")])
+def test_promote_creates_when_company_or_role_differs(notion, company, role):
+    _tracker_has(notion, _application("app1", "Acme", "QA Engineer", url="https://a.test"))
+    lead = {"company": company, "role": role, "url": "https://b.test"}
+    assert backend.promote_lead_to_application(lead) == "created"
+    notion.pages.create.assert_called_once()
+
+
+def test_promote_moves_a_wishlist_entry_forward(notion):
+    _tracker_has(notion, _application("app1", "Acme", "QA Engineer", "Wishlist"))
+    assert backend.promote_lead_to_application({"company": "Acme", "role": "QA Engineer"}) == "updated"
+    notion.pages.update.assert_called_once_with(page_id="app1", properties={"Stage": {"select": {"name": "Applied"}}})
+    notion.pages.create.assert_not_called()
+
+
+def test_push_single_lead_sets_category_and_date(notion):
+    backend.push_single_lead_to_notion({"company": "Acme", "url": "https://a.test", "category": "company_site"})
+    props = notion.pages.create.call_args.kwargs["properties"]
+    assert props["Category"] == {"select": {"name": "Company Site"}}
+    assert set(props["Date Found"]["date"]) == {"start"}
+
+
+def _write_inbox(tmp_path, *urls):
+    (tmp_path / "discovered_jobs.json").write_text(json.dumps([{"url": u} for u in urls]), encoding="utf-8")
+
+
+def _inbox_urls(tmp_path):
+    return [j["url"] for j in json.loads((tmp_path / "discovered_jobs.json").read_text(encoding="utf-8"))]
+
+
+def test_pushing_a_lead_already_in_notion_clears_it(notion, tmp_path):
+    _write_inbox(tmp_path, "https://a.test", "https://b.test")
+    notion.rows = [_page("existing", company="Acme")]
+    lead = {"company": "Acme", "url": "https://a.test"}
+    assert backend.push_leads_to_notion([lead]) == 0
+    assert lead["pushed"] is True
+    assert _inbox_urls(tmp_path) == ["https://b.test"]
+
+
+def test_failed_push_keeps_the_lead_and_the_reason(notion, tmp_path):
+    _write_inbox(tmp_path, "https://a.test")
+    notion.pages.create.side_effect = RuntimeError("network down")
+    lead = {"company": "Acme", "url": "https://a.test"}
+    assert backend.push_leads_to_notion([lead]) == 0
+    assert lead["push_error"] == "network down" and not lead.get("pushed")
+    assert _inbox_urls(tmp_path) == ["https://a.test"]
+
+
+def test_settle_local_leads(notion, tmp_path, monkeypatch):
+    _write_inbox(tmp_path, "https://a.test", "https://b.test")
+    monkeypatch.setattr(backend, "scout_is_running", lambda: True)
+    assert backend.settle_local_leads({"https://a.test"}) is False
+    assert len(_inbox_urls(tmp_path)) == 2
+    monkeypatch.setattr(backend, "scout_is_running", lambda: False)
+    assert backend.settle_local_leads({"https://a.test", "https://notion-only.test"}) is True
+    assert _inbox_urls(tmp_path) == ["https://b.test"]
+    assert json.loads((tmp_path / "seen_jobs.json").read_text(encoding="utf-8")) == ["https://a.test"]
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("Python & SQL, a < b", "Python & SQL, a < b"),
+    ("line one\nline two", "line one\nline two"),
+    ("&lt;p&gt;Hello &lt;strong&gt;you&lt;/strong&gt;&lt;/p&gt;", "Hello you"),
+    (None, ""),
+])
+def test_plain_text(raw, expected):
+    assert backend._plain_text(raw) == expected
+
+
+PROFILE = """# My profile
+
+# Best fit first
+target_roles:
+  - "QA Engineer"   # main one
+  - SDET
+
+# Skills: matches add to the score
+skills: [Python]
+
+locations:
+- Berlin
+- Germany
+- Remote
+
+# Everything below is for the scout only
+include_api_feeds: true
+"""
+
+
+def test_saving_the_profile_keeps_comments_and_other_keys(notion, tmp_path):
+    path = tmp_path / "profile.yaml"
+    path.write_text(PROFILE, encoding="utf-8")
+    profile = backend.load_search_profile()
+    assert backend.save_search_profile(profile)
+    assert path.read_text(encoding="utf-8") == PROFILE
+
+    profile["skills"] = ["Python", "C++: modern", "yes"]
+    profile["locations"] = ["Köln"]
+    profile["negative_keywords"] = []
+    assert backend.save_search_profile(profile)
+    text = path.read_text(encoding="utf-8")
+    assert backend.load_search_profile() == profile
+    for kept in ("# My profile", "# main one", "# Skills: matches", "# Everything below", "include_api_feeds: true"):
+        assert kept in text
+
+
+def test_country_choices_follow_the_profile():
+    assert backend.country_choices({"locations": ["Berlin", "spain", "Germany", "Remote"]}) == ["Spain", "Germany"]
+    assert backend.country_choices({}) == backend.COUNTRIES

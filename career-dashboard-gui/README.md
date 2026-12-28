@@ -8,9 +8,9 @@
 
 ## 🌟 Key Features
 
-* 🚀 **Scout Controller**: Trigger fresh ATS scrapers (`24h`, `week`, `any`) for every role in your profile directly from the GUI with Force Rescan controls.
+* 🚀 **Scout Controller**: Trigger fresh ATS scrapers (`any`, `week`, `24h`) for every role in your profile directly from the GUI with Force Rescan controls.
 * ⚡ **High-Performance Architecture**:
-  * **Ultra-Fast Paginated Rendering**: Renders 15 cards per page in <25ms, eliminating Tkinter UI lag and widget overload.
+  * **Ultra-Fast Paginated Rendering**: Draws 15 light cards per page off screen and swaps them in at once, so the window does not freeze.
   * **Debounced Search (220ms)**: Smooth, instant typing with zero UI freezing or stuttering.
   * **60 FPS Throttled Console**: Log buffer batches stdout lines to maintain buttery responsiveness during heavy scraping.
 * 📊 **Dual Database Mode (Discovery + Active Tracker)**:
@@ -18,11 +18,11 @@
   * **`🆕 Newly Scouted (Local)`**: Review leads in local staging before pushing to Notion.
   * **`📊 Active Applications`**: Track your live application pipeline (`Applied`, `Screening`, `Interview`, `Offer`, `Rejected`, `Wishlist`) from Notion Job Tracker DB!
 * 🚀 **One-Click Promotion to Application**:
-  * Instantly promote approved leads from Discovery directly into the `Job Applications` Notion tracker.
+  * **`🎯 Applied`** marks the lead as Applied and adds it to the `Job Applications` Notion tracker. A job that is already there (same URL, or same company and role) is not added twice.
 * 👁️ **Job Details Inspect Modal**:
   * Open full job descriptions, match score breakdowns, role requirements, copyable URLs, and quick-action buttons in an elegant floating modal dialog.
 * ⚙️ **In-GUI Search Profile Editor**:
-  * View and update `target_roles`, `skills`, `locations`, and negative filters in `profile.yaml` without editing raw code.
+  * View and update `target_roles`, `skills`, `locations`, and negative filters in `profile.yaml` without editing raw code. Comments in the file are kept.
 * 🎯 **Smart Row Actions & Stage Advance**:
   * Advance application stages directly from dropdown menus on application cards.
   * One-click Approve, Dismiss, Trash, and Open in Browser.

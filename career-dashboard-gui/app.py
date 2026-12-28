@@ -15,8 +15,10 @@ if sys.version_info < (3, 10):
 import os
 import queue
 import threading
+import tkinter as tk
 import webbrowser
-from typing import Dict, List, Optional, Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Dict, List, Optional, Any
 from tkinter import messagebox
 import customtkinter as ctk
 
@@ -34,12 +36,34 @@ from backend import (
     update_application_status,
     delete_application,
     promote_lead_to_application,
+    settle_local_leads,
+    country_choices,
     load_search_profile,
     save_search_profile,
 )
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
+
+DISCOVERY_FILTERS = ["New", "Reviewing", "Approved", "Applied", "Dismissed", "All"]
+APPLICATION_STAGES = ["Wishlist", "Applied", "Screening", "Interview", "Offer", "Rejected"]
+MAX_LOG_LINES = 3000
+
+CARD_BG = "#23232c"
+CARD_BORDER = "#323242"
+
+
+def status_color(status: str) -> str:
+    return {
+        "New": "#2980b9", "Reviewing": "#2980b9", "Approved": "#1e8449", "Offer": "#1e8449",
+        "Interview": "#8e44ad", "Screening": "#8e44ad", "Applied": "#117a65", "Wishlist": "#5d6d7e",
+    }.get(status, "#c0392b")
+
+
+def touchpad_delta_y(delta: int) -> int:
+    """Vertical pixels of a Tk 9 <TouchpadScroll> event, which packs x and y into one number."""
+    low = delta & 0xFFFF
+    return low - 0x10000 if low >= 0x8000 else low
 
 
 # ==============================================================================
@@ -55,8 +79,8 @@ class JobDetailsModal(ctk.CTkToplevel):
         self.callbacks = callbacks
 
         self.title(f"{item.get('company', 'Company')} — {item.get('role', 'Role')}")
-        self.geometry("780x620")
-        self.minsize(680, 500)
+        self.geometry("820x620")
+        self.minsize(780, 500)
         self.grab_set()  # Make modal
 
         self.grid_columnconfigure(0, weight=1)
@@ -93,6 +117,7 @@ class JobDetailsModal(ctk.CTkToplevel):
             meta_frame,
             text=f"📍 {loc_txt}",
             font=ctk.CTkFont(size=11),
+            text_color="#ffffff",
             fg_color="#2c3e50",
             corner_radius=6,
             padx=10,
@@ -108,6 +133,7 @@ class JobDetailsModal(ctk.CTkToplevel):
                 meta_frame,
                 text=f"★ Match: {score_val}/10",
                 font=ctk.CTkFont(size=11, weight="bold"),
+                text_color="#ffffff",
                 fg_color=sc_color,
                 corner_radius=6,
                 padx=10,
@@ -116,11 +142,12 @@ class JobDetailsModal(ctk.CTkToplevel):
 
         # Status pill
         st_txt = item.get("status", "New")
-        st_color = "#2980b9" if st_txt == "New" else "#27ae60" if st_txt in ("Approved", "Offer") else "#8e44ad" if st_txt in ("Interview", "Screening") else "#16a085" if st_txt == "Applied" else "#c0392b"
+        st_color = status_color(st_txt)
         ctk.CTkLabel(
             meta_frame,
             text=f"Status: {st_txt}",
             font=ctk.CTkFont(size=11, weight="bold"),
+            text_color="#ffffff",
             fg_color=st_color,
             corner_radius=6,
             padx=10,
@@ -134,6 +161,7 @@ class JobDetailsModal(ctk.CTkToplevel):
                 meta_frame,
                 text=f"📅 {date_txt}",
                 font=ctk.CTkFont(size=11),
+                text_color="#ffffff",
                 fg_color="#34495e",
                 corner_radius=6,
                 padx=10,
@@ -148,6 +176,7 @@ class JobDetailsModal(ctk.CTkToplevel):
                 meta_frame,
                 text=f"Priority: {prio_txt}",
                 font=ctk.CTkFont(size=11, weight="bold"),
+                text_color="#ffffff",
                 fg_color=prio_color,
                 corner_radius=6,
                 padx=10,
@@ -173,6 +202,7 @@ class JobDetailsModal(ctk.CTkToplevel):
             body_frame,
             font=ctk.CTkFont(family="sans-serif", size=12),
             wrap="word",
+            text_color="#dce4ee",
             fg_color="transparent"
         )
         desc_box.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
@@ -216,16 +246,6 @@ class JobDetailsModal(ctk.CTkToplevel):
 
         # Contextual Buttons
         if item_type == "discovery":
-            # Move to Applied button
-            ctk.CTkButton(
-                actions_bar,
-                text="🚀 Move to Applications",
-                font=ctk.CTkFont(size=12, weight="bold"),
-                fg_color="#27ae60",
-                hover_color="#219150",
-                command=self._on_promote_clicked
-            ).pack(side="right", padx=4)
-
             if item.get("status") != "Approved":
                 ctk.CTkButton(
                     actions_bar,
@@ -264,7 +284,7 @@ class JobDetailsModal(ctk.CTkToplevel):
             st_var = ctk.StringVar(value=item.get("status", "Applied"))
             stage_menu = ctk.CTkOptionMenu(
                 actions_bar,
-                values=["Wishlist", "Applied", "Screening", "Interview", "Offer", "Rejected"],
+                values=APPLICATION_STAGES,
                 variable=st_var,
                 command=lambda val: self._on_stage_changed(val)
             )
@@ -276,12 +296,6 @@ class JobDetailsModal(ctk.CTkToplevel):
         self.clipboard_append(url)
         messagebox.showinfo("Copied", "Job URL copied to clipboard!", parent=self)
 
-    def _on_promote_clicked(self):
-        cb = self.callbacks.get("on_promote")
-        if cb:
-            cb(self.item)
-        self.destroy()
-
     def _on_approve_clicked(self):
         cb = self.callbacks.get("on_approve")
         if cb:
@@ -289,7 +303,7 @@ class JobDetailsModal(ctk.CTkToplevel):
         self.destroy()
 
     def _on_applied_clicked(self):
-        cb = self.callbacks.get("on_applied")
+        cb = self.callbacks.get("on_promote")
         if cb:
             cb(self.item)
         self.destroy()
@@ -395,13 +409,13 @@ class ProfileSettingsModal(ctk.CTkToplevel):
 
     def _load_data(self):
         self.profile = load_search_profile()
-        roles = self.profile.get("target_roles", [])
-        skills = self.profile.get("skills", [])
-        locations = self.profile.get("locations", [])
+        roles = self.profile.get("target_roles") or []
+        skills = self.profile.get("skills") or []
+        locations = self.profile.get("locations") or []
         # Kept separate: negative_keywords apply to the whole posting, negative_title_keywords
         # only to the title, and saving must keep each rule in its own list.
-        negative = self.profile.get("negative_keywords", [])
-        negative_title = self.profile.get("negative_title_keywords", [])
+        negative = self.profile.get("negative_keywords") or []
+        negative_title = self.profile.get("negative_title_keywords") or []
 
         self.txt_roles.insert("1.0", "\n".join(str(r) for r in roles))
         self.txt_skills.insert("1.0", "\n".join(str(s) for s in skills))
@@ -418,11 +432,16 @@ class ProfileSettingsModal(ctk.CTkToplevel):
             line.strip() for line in self.txt_negative_title.get("1.0", "end").splitlines() if line.strip()
         ]
 
-        self.profile["target_roles"] = roles
-        self.profile["skills"] = skills
-        self.profile["locations"] = locations
-        self.profile["negative_keywords"] = negative
-        self.profile["negative_title_keywords"] = negative_title
+        for key, lines in (
+            ("target_roles", roles),
+            ("skills", skills),
+            ("locations", locations),
+            ("negative_keywords", negative),
+            ("negative_title_keywords", negative_title),
+        ):
+            # Only lists that were edited are rewritten in the file.
+            if lines != [str(value).strip() for value in self.profile.get(key) or []]:
+                self.profile[key] = lines
 
         ok = save_search_profile(self.profile)
         if ok:
@@ -468,13 +487,19 @@ class CareerDashboardApp(ctk.CTk):
 
         # Pagination & Performance state
         self.current_page = 1
-        self.page_size = 15  # 15 cards per page = ultra-fast 25ms render!
+        self.page_size = 15
+        self._list_host: Optional[tk.Frame] = None
+        self._touchpad_rest = 0.0
         self._search_debounce_id = None
         self._log_queue: queue.Queue = queue.Queue()
         self._log_flushing = False
 
         self.is_loading = False
         self.is_pushing = False
+        # Saves to Notion still running, and how many finished. A refresh that overlapped one
+        # may hold old data, so its result is thrown away and loaded again.
+        self._saves_pending = 0
+        self._saves_done = 0
         self.scout_thread: Optional[threading.Thread] = None
 
         # Grid configuration
@@ -534,10 +559,10 @@ class CareerDashboardApp(ctk.CTk):
         # Freshness
         f_lbl = ctk.CTkLabel(self.sidebar, text="Freshness Window:", font=ctk.CTkFont(size=12))
         f_lbl.grid(row=4, column=0, padx=20, pady=(2, 0), sticky="w")
-        self.freshness_var = ctk.StringVar(value="24h")
+        self.freshness_var = ctk.StringVar(value="any")
         self.freshness_menu = ctk.CTkOptionMenu(
             self.sidebar,
-            values=["24h", "week", "any"],
+            values=["any", "week", "24h"],
             variable=self.freshness_var
         )
         self.freshness_menu.grid(row=5, column=0, padx=20, pady=(0, 8), sticky="ew")
@@ -563,12 +588,7 @@ class CareerDashboardApp(ctk.CTk):
             self.sidebar,
             values=[
                 "All (Profile Locations)",
-                "Germany",
-                "Switzerland",
-                "Austria",
-                "United Kingdom",
-                "Netherlands",
-                "United States",
+                *country_choices(load_search_profile()),
                 "Custom Country..."
             ],
             variable=self.country_var,
@@ -579,10 +599,10 @@ class CareerDashboardApp(ctk.CTk):
         # Scan Depth
         d_lbl = ctk.CTkLabel(self.sidebar, text="Scan Speed / Depth:", font=ctk.CTkFont(size=12))
         d_lbl.grid(row=10, column=0, padx=20, pady=(2, 0), sticky="w")
-        self.depth_var = ctk.StringVar(value="Fast Scan (20 Dorks + APIs)")
+        self.depth_var = ctk.StringVar(value="Fast Scan (20 searches)")
         self.depth_menu = ctk.CTkOptionMenu(
             self.sidebar,
-            values=["Fast Scan (20 Dorks + APIs)", "Deep Scan (50 Dorks + APIs)", "Full Scan (All Dorks + APIs)"],
+            values=["Fast Scan (20 searches)", "Deep Scan (50 searches)", "Full Scan (all searches)"],
             variable=self.depth_var
         )
         self.depth_menu.grid(row=11, column=0, padx=20, pady=(0, 10), sticky="ew")
@@ -664,7 +684,7 @@ class CareerDashboardApp(ctk.CTk):
         self.theme_menu = ctk.CTkOptionMenu(
             self.sidebar,
             values=["Dark", "Light", "System"],
-            command=ctk.set_appearance_mode
+            command=self.on_theme_changed
         )
         self.theme_menu.grid(row=24, column=0, padx=20, pady=(2, 20), sticky="ew")
 
@@ -715,7 +735,7 @@ class CareerDashboardApp(ctk.CTk):
         # Filter Segmented Button (Dynamic labels with counter badges)
         self.tab_filter = ctk.CTkSegmentedButton(
             self.controls_bar,
-            values=["New", "Approved", "Dismissed", "All"],
+            values=DISCOVERY_FILTERS,
             command=self.on_filter_changed
         )
         self.tab_filter.set("New")
@@ -779,6 +799,8 @@ class CareerDashboardApp(ctk.CTk):
         self.leads_scroll = ctk.CTkScrollableFrame(self.main_container, label_text="Postings")
         self.leads_scroll.grid(row=3, column=0, sticky="nsew", pady=(0, 10))
         self.leads_scroll.grid_columnconfigure(0, weight=1)
+        self._bind_touchpad_scrolling()
+        self._show_message("⏳ Loading your data from Notion...")
 
         # Bottom Live Activity Console
         self.console_frame = ctk.CTkFrame(self.main_container)
@@ -855,10 +877,13 @@ class CareerDashboardApp(ctk.CTk):
 
         if batch:
             self.console_text.insert("end", "".join(batch))
+            extra = int(self.console_text.index("end-1c").split(".")[0]) - MAX_LOG_LINES
+            if extra > 0:
+                self.console_text.delete("1.0", f"{extra + 1}.0")
             self.console_text.see("end")
 
-        # Schedule next flush every 50ms
-        self.after(50, self._flush_logs)
+        # Schedule next flush
+        self.after(100, self._flush_logs)
 
     def clear_console(self):
         self.console_text.delete("1.0", "end")
@@ -878,11 +903,16 @@ class CareerDashboardApp(ctk.CTk):
         self.btn_refresh.configure(state="disabled", text="⏳ Loading...")
         self.log("🔄 Syncing databases from Notion...\n")
 
+        saves_done = self._saves_done
+
         def _worker():
             try:
-                disc_leads = fetch_discovered_leads(status_filter="all")
-                active_apps = fetch_active_applications(status_filter="all")
-                self.after(0, lambda: self._on_data_loaded(disc_leads, active_apps))
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    leads_job = pool.submit(fetch_discovered_leads, status_filter="all")
+                    apps_job = pool.submit(fetch_active_applications, status_filter="all")
+                    disc_leads, active_apps = leads_job.result(), apps_job.result()
+                settle_local_leads({lead["url"] for lead in disc_leads if lead.get("url")})
+                self.after(0, lambda: self._on_data_loaded(disc_leads, active_apps, saves_done))
             except Exception as e:
                 # `e` is cleared when the except block ends, so capture the message now.
                 err = str(e)
@@ -890,11 +920,19 @@ class CareerDashboardApp(ctk.CTk):
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_data_loaded(self, disc_leads: List[Dict], active_apps: List[Dict]):
-        self.notion_leads = disc_leads
-        self.active_applications = active_apps
+    def _on_data_loaded(self, disc_leads: List[Dict], active_apps: List[Dict], saves_done: int):
         self.is_loading = False
         self.btn_refresh.configure(state="normal", text="🔄 Refresh All Notion Data")
+        if self._saves_pending or saves_done != self._saves_done:
+            self.after(500, self.refresh_all_data)
+            return
+
+        self.notion_leads = disc_leads
+        self.active_applications = active_apps
+        in_notion = {lead["url"] for lead in disc_leads if lead.get("url")}
+        for lead in self.local_leads:
+            if lead.get("url") in in_notion:
+                lead["pushed"] = True
 
         self.log(f"✅ Loaded {len(disc_leads)} Discovery Leads and {len(active_apps)} Active Applications.\n")
         self._update_metrics_and_filter_badges()
@@ -904,6 +942,8 @@ class CareerDashboardApp(ctk.CTk):
         self.is_loading = False
         self.btn_refresh.configure(state="normal", text="🔄 Refresh All Notion Data")
         self.log(f"❌ Error fetching Notion data: {err_msg}\n")
+        if not self.notion_leads and not self.active_applications:
+            self._show_message("Could not load your data from Notion. Click 'Refresh All Notion Data' to try again.")
         messagebox.showerror("Notion API Error", f"Failed to retrieve data from Notion:\n\n{err_msg}")
 
     # --------------------------------------------------------------------------
@@ -918,7 +958,7 @@ class CareerDashboardApp(ctk.CTk):
             self.tab_filter.grid()
             self.score_menu.grid()
             self.btn_push_to_notion.grid_remove()
-            self.tab_filter.configure(values=["New", "Approved", "Applied", "Dismissed", "All"])
+            self.tab_filter.configure(values=DISCOVERY_FILTERS)
             self.tab_filter.set("New")
             self.current_filter = "New"
             self.leads_scroll.configure(label_text="Discovery Inbox Postings")
@@ -942,22 +982,22 @@ class CareerDashboardApp(ctk.CTk):
             self.leads_scroll.configure(label_text="Active Job Applications Pipeline")
 
         self._update_metrics_and_filter_badges()
-        self.render_leads_list()
+        self._render_from_top()
 
     def on_filter_changed(self, value: str):
         self.current_filter = value
         self.current_page = 1
-        self.render_leads_list()
+        self._render_from_top()
 
     def on_score_filter_changed(self, value: str):
         self.score_filter = value
         self.current_page = 1
-        self.render_leads_list()
+        self._render_from_top()
 
     def on_sort_changed(self, value: str):
         self.sort_mode = value
         self.current_page = 1
-        self.render_leads_list()
+        self._render_from_top()
 
     def on_search_key(self, event=None):
         if self._search_debounce_id:
@@ -967,12 +1007,12 @@ class CareerDashboardApp(ctk.CTk):
 
     def _apply_search_and_render(self):
         self.current_page = 1
-        self.render_leads_list()
+        self._render_from_top()
 
     def clear_search(self):
         self.search_entry.delete(0, "end")
         self.current_page = 1
-        self.render_leads_list()
+        self._render_from_top()
 
     # --------------------------------------------------------------------------
     # METRICS & BADGES RECALCULATION
@@ -1028,10 +1068,6 @@ class CareerDashboardApp(ctk.CTk):
     # --------------------------------------------------------------------------
 
     def render_leads_list(self):
-        # Clear existing cards
-        for widget in self.leads_scroll.winfo_children():
-            widget.destroy()
-
         search_query = self.search_entry.get().strip().lower()
 
         # 1. Select data source
@@ -1094,12 +1130,7 @@ class CareerDashboardApp(ctk.CTk):
         total_filtered = len(filtered)
         if total_filtered == 0:
             msg = "No postings match your current filter and search criteria."
-            ctk.CTkLabel(
-                self.leads_scroll,
-                text=msg,
-                font=ctk.CTkFont(size=13),
-                text_color="gray"
-            ).pack(pady=40)
+            self._show_message(msg)
             return
 
         # 4. Pagination slicing
@@ -1111,331 +1142,225 @@ class CareerDashboardApp(ctk.CTk):
         end_idx = min(start_idx + self.page_size, total_filtered)
         page_items = filtered[start_idx:end_idx]
 
+        host = self._new_list_host()
+
         # Top banner for local drafts
         if self.active_tab == "🆕 Newly Scouted (Local)":
-            banner = ctk.CTkFrame(self.leads_scroll, fg_color="#2c3e50", corner_radius=6)
-            banner.pack(fill="x", padx=4, pady=(2, 6))
-            ctk.CTkLabel(
-                banner,
-                text=f"📋 Showing {total_filtered} newly scouted local leads. Review below, then click 'Push All to Notion' when ready!",
-                font=ctk.CTkFont(size=12, weight="bold"),
-                text_color="#f39c12"
-            ).pack(padx=12, pady=6, anchor="w")
+            text = (
+                f"📋 Showing {total_filtered} newly scouted local leads. Review below, "
+                "then click 'Push All to Notion' when ready!"
+            )
+            if self.current_filter == "Synced":
+                text = f"📋 {total_filtered} of these leads are in Notion already."
+            self._text(host, text, 12, bold=True, color="#f39c12", bg="#2c3e50", padx=12, pady=6, anchor="w").pack(
+                fill="x", padx=self._px(4), pady=(self._px(2), self._px(6))
+            )
 
-        # Render Page Cards
         for item in page_items:
-            self._create_card(item, item_type)
+            self._create_card(host, item, item_type)
 
-        # Render Pagination Control Bar at bottom
-        self._create_pagination_controls(total_filtered, total_pages, start_idx + 1, end_idx)
+        self._create_pagination_controls(host, total_filtered, total_pages, start_idx + 1, end_idx)
+        self._swap_list_host(host)
 
-    def _create_pagination_controls(self, total_items: int, total_pages: int, start_num: int, end_num: int):
-        p_frame = ctk.CTkFrame(self.leads_scroll, fg_color="#18181f", corner_radius=8)
-        p_frame.pack(fill="x", padx=4, pady=(10, 4))
-        p_frame.grid_columnconfigure((0, 4), weight=1)
+    # --------------------------------------------------------------------------
+    # LIST DRAWING
+    # Cards use plain Tk widgets, built off screen and swapped in at once. CustomTkinter widgets
+    # each draw their own canvas, and a page of them froze the window for 1 to 3 seconds.
+    # --------------------------------------------------------------------------
 
-        info_lbl = ctk.CTkLabel(
-            p_frame,
-            text=f"Showing {start_num}–{end_num} of {total_items} items (Page {self.current_page} of {total_pages})",
-            font=ctk.CTkFont(size=12),
-            text_color="#bdc3c7"
+    def _px(self, value: float) -> int:
+        return round(value * self.leads_scroll._get_widget_scaling())
+
+    def _font(self, size: int, bold: bool = False):
+        family = ctk.ThemeManager.theme["CTkFont"]["family"]
+        return (family, -self._px(size), "bold" if bold else "normal")
+
+    def _text(self, parent, text: str, size: int, bold: bool = False, color: str = "#ffffff",
+              bg: str = CARD_BG, padx: int = 0, pady: int = 0, **kwargs) -> tk.Label:
+        return tk.Label(
+            parent, text=text, font=self._font(size, bold), fg=color, bg=bg, bd=0, highlightthickness=0,
+            padx=self._px(padx), pady=self._px(pady), **kwargs
         )
-        info_lbl.grid(row=0, column=0, padx=12, pady=8, sticky="w")
 
-        btn_box = ctk.CTkFrame(p_frame, fg_color="transparent")
-        btn_box.grid(row=0, column=4, padx=12, pady=8, sticky="e")
+    def _button(self, parent, text: str, command: Callable[[], Any], color: str, hover: str,
+                bold: bool = False, enabled: bool = True) -> tk.Label:
+        """A light, flat button. (Native Tk buttons ignore their background color on macOS.)"""
+        button = self._text(
+            parent, text, 11, bold=bold, color="#ffffff" if enabled else "#7f8c8d", bg=color, padx=10, pady=5
+        )
+        if enabled:
+            def _release(event):
+                if 0 <= event.x < button.winfo_width() and 0 <= event.y < button.winfo_height():
+                    # Run after this event: the command may replace the list, and this button with it.
+                    self.after(1, command)
 
-        # First
-        ctk.CTkButton(
-            btn_box,
-            text="⏮️",
-            width=32,
-            height=28,
-            state="normal" if self.current_page > 1 else "disabled",
-            fg_color="#2c3e50",
-            hover_color="#34495e",
-            command=lambda: self._set_page(1)
-        ).pack(side="left", padx=2)
+            button.configure(cursor="hand2")
+            button.bind("<Enter>", lambda _e: button.configure(bg=hover))
+            button.bind("<Leave>", lambda _e: button.configure(bg=color))
+            button.bind("<ButtonRelease-1>", _release)
+        return button
 
-        # Prev
-        ctk.CTkButton(
-            btn_box,
-            text="◀ Prev",
-            width=65,
-            height=28,
-            state="normal" if self.current_page > 1 else "disabled",
-            fg_color="#2c3e50",
-            hover_color="#34495e",
-            command=lambda: self._set_page(self.current_page - 1)
-        ).pack(side="left", padx=2)
+    def _new_list_host(self) -> tk.Frame:
+        color = self.leads_scroll._parent_frame.cget("fg_color")
+        return tk.Frame(self.leads_scroll, bg=self._apply_appearance_mode(color), bd=0)
 
-        # Page Indicator
-        ctk.CTkLabel(
-            btn_box,
-            text=f" {self.current_page} / {total_pages} ",
-            font=ctk.CTkFont(size=12, weight="bold")
-        ).pack(side="left", padx=4)
+    def _swap_list_host(self, host: tk.Frame):
+        host.update_idletasks()
+        old, self._list_host = self._list_host, host
+        if old is not None:
+            old.destroy()
+        host.pack(fill="x", expand=True)
 
-        # Next
-        ctk.CTkButton(
-            btn_box,
-            text="Next ▶",
-            width=65,
-            height=28,
-            state="normal" if self.current_page < total_pages else "disabled",
-            fg_color="#2c3e50",
-            hover_color="#34495e",
-            command=lambda: self._set_page(self.current_page + 1)
-        ).pack(side="left", padx=2)
+    def _show_message(self, message: str):
+        host = self._new_list_host()
+        self._text(host, message, 13, color="#8a8a8a", bg=host.cget("bg")).pack(pady=self._px(40))
+        self._swap_list_host(host)
 
-        # Last
-        ctk.CTkButton(
-            btn_box,
-            text="⏭️",
-            width=32,
-            height=28,
-            state="normal" if self.current_page < total_pages else "disabled",
-            fg_color="#2c3e50",
-            hover_color="#34495e",
-            command=lambda: self._set_page(total_pages)
-        ).pack(side="left", padx=2)
-
-    def _set_page(self, page_num: int):
-        self.current_page = page_num
+    def _render_from_top(self):
         self.render_leads_list()
         self.leads_scroll._parent_canvas.yview_moveto(0.0)
 
-    # --------------------------------------------------------------------------
-    # CARD BUILDER (SLEEK, CLEAN, HIGH-PERFORMANCE)
-    # --------------------------------------------------------------------------
+    def _bind_touchpad_scrolling(self):
+        """Tk 9 reports trackpads with <TouchpadScroll>, which CustomTkinter does not handle."""
+        try:
+            self.bind_all("<TouchpadScroll>", self._on_touchpad_scroll, add="+")
+        except tk.TclError:
+            pass  # Tk 8.6 sends <MouseWheel> for trackpads, which already works
 
-    def _create_card(self, item: Dict[str, Any], item_type: str):
-        card = ctk.CTkFrame(self.leads_scroll, fg_color="#23232c", corner_radius=8, border_width=1, border_color="#323242")
-        card.pack(fill="x", padx=4, pady=4)
-        card.grid_columnconfigure(0, weight=1)
+    def _on_touchpad_scroll(self, event):
+        if isinstance(event.widget, str) or not self.leads_scroll._check_if_valid_scroll(event.widget):
+            return
+        canvas = self.leads_scroll._parent_canvas
+        if canvas.yview() == (0.0, 1.0):
+            return
+        # The canvas moves in steps, so keep what is left over for the next event.
+        step = float(canvas.cget("yscrollincrement") or 1)
+        self._touchpad_rest -= touchpad_delta_y(event.delta)
+        steps = int(self._touchpad_rest / step)
+        if steps:
+            self._touchpad_rest -= steps * step
+            canvas.yview_scroll(steps, "units")
 
-        # Row 0: Header with Company & Badges
-        hdr = ctk.CTkFrame(card, fg_color="transparent")
-        hdr.grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 2))
-        hdr.grid_columnconfigure(0, weight=1)
+    def on_theme_changed(self, mode: str):
+        ctk.set_appearance_mode(mode)
+        self.render_leads_list()
 
-        comp_lbl = ctk.CTkLabel(
-            hdr,
-            text=item.get("company", "Company"),
-            font=ctk.CTkFont(size=15, weight="bold"),
-            text_color="#ffffff"
-        )
-        comp_lbl.grid(row=0, column=0, sticky="w")
+    def _create_pagination_controls(self, host, total_items: int, total_pages: int, start_num: int, end_num: int):
+        bar = tk.Frame(host, bg="#18181f")
+        bar.pack(fill="x", padx=self._px(4), pady=(self._px(10), self._px(4)))
+        self._text(
+            bar, f"Showing {start_num}–{end_num} of {total_items} items (Page {self.current_page} of {total_pages})",
+            12, color="#bdc3c7", bg="#18181f"
+        ).pack(side="left", padx=self._px(12), pady=self._px(8))
 
-        badges = ctk.CTkFrame(hdr, fg_color="transparent")
-        badges.grid(row=0, column=1, sticky="e")
-
-        # Location badge
-        loc_txt = item.get("location") or "Remote"
-        ctk.CTkLabel(
-            badges,
-            text=f"📍 {loc_txt}",
-            font=ctk.CTkFont(size=11),
-            fg_color="#2c3e50",
-            corner_radius=4,
-            padx=7,
-            pady=2
-        ).pack(side="left", padx=3)
-
-        # Match Score badge (for discovery/local)
-        if item_type in ("discovery", "local"):
-            score_raw = str(item.get("score", "-"))
-            score_val = str(min(10, max(0, int(score_raw)))) if score_raw.isdigit() else score_raw
-            score_col = "#27ae60" if score_val.isdigit() and int(score_val) >= 7 else "#e67e22" if score_val.isdigit() and int(score_val) >= 4 else "#7f8c8d"
-            ctk.CTkLabel(
-                badges,
-                text=f"★ Match: {score_val}/10",
-                font=ctk.CTkFont(size=11, weight="bold"),
-                fg_color=score_col,
-                corner_radius=4,
-                padx=7,
-                pady=2
-            ).pack(side="left", padx=3)
-
-        # Status Badge
-        st_val = item.get("status", "New")
-        if item_type == "local":
-            st_text = "Synced" if item.get("pushed") else "Local Draft"
-            st_col = "#27ae60" if item.get("pushed") else "#d35400"
-        else:
-            st_text = st_val
-            st_col = "#2980b9" if st_val == "New" else "#27ae60" if st_val in ("Approved", "Offer") else "#8e44ad" if st_val in ("Interview", "Screening") else "#16a085" if st_val == "Applied" else "#c0392b"
-
-        ctk.CTkLabel(
-            badges,
-            text=st_text,
-            font=ctk.CTkFont(size=11, weight="bold"),
-            fg_color=st_col,
-            corner_radius=4,
-            padx=7,
-            pady=2
-        ).pack(side="left", padx=3)
-
-        # Row 1: Role Title
-        role_lbl = ctk.CTkLabel(
-            card,
-            text=item.get("role", "Software Role"),
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color="#3498db"
-        )
-        role_lbl.grid(row=1, column=0, sticky="w", padx=12, pady=(0, 3))
-
-        # Row 2: Snippet / Notes
-        snippet = item.get("notes", "")
-        if snippet:
-            clean_snip = snippet.replace("\n", " ").strip()
-            if len(clean_snip) > 150:
-                clean_snip = clean_snip[:150] + "..."
-            ctk.CTkLabel(
-                card,
-                text=clean_snip,
-                font=ctk.CTkFont(size=11),
-                text_color="#bdc3c7",
-                justify="left",
-                wraplength=760
-            ).grid(row=2, column=0, sticky="w", padx=12, pady=(0, 6))
-
-        # Row 3: Actions Bar
-        actions = ctk.CTkFrame(card, fg_color="transparent")
-        actions.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 8))
-
-        # Left action: Inspect / Details
-        ctk.CTkButton(
-            actions,
-            text="👁️ Inspect Details",
-            width=115,
-            height=26,
-            font=ctk.CTkFont(size=11, weight="bold"),
-            fg_color="#1f6aa5",
-            hover_color="#144d75",
-            command=lambda it=item, it_type=item_type: self.open_details_modal(it, it_type)
-        ).pack(side="left", padx=(0, 6))
-
-        if item.get("url"):
-            ctk.CTkButton(
-                actions,
-                text="🔗 Open Link",
-                width=90,
-                height=26,
-                font=ctk.CTkFont(size=11),
-                fg_color="#34495e",
-                hover_color="#415b76",
-                command=lambda url=item["url"]: webbrowser.open(url)
-            ).pack(side="left", padx=3)
-
-        # Right Actions based on item type
-        if item_type == "discovery":
-            # Delete button
-            ctk.CTkButton(
-                actions,
-                text="🗑️",
-                width=35,
-                height=26,
-                fg_color="#7f1d1d",
-                hover_color="#991b1b",
-                command=lambda p_id=item["id"], comp=item["company"]: self.on_delete_single(p_id, comp)
-            ).pack(side="right", padx=2)
-
-            if item["status"] != "Dismissed":
-                ctk.CTkButton(
-                    actions,
-                    text="❌ Dismiss",
-                    width=75,
-                    height=26,
-                    font=ctk.CTkFont(size=11),
-                    fg_color="#922b21",
-                    hover_color="#b03a2e",
-                    command=lambda p_id=item["id"], comp=item["company"]: self.on_update_status(p_id, "Dismissed", comp)
-                ).pack(side="right", padx=2)
-
-            if item["status"] != "Applied":
-                ctk.CTkButton(
-                    actions,
-                    text="🎯 Applied",
-                    width=75,
-                    height=26,
-                    font=ctk.CTkFont(size=11),
-                    fg_color="#2471a3",
-                    hover_color="#2980b9",
-                    command=lambda p_id=item["id"], comp=item["company"]: self.on_update_status(p_id, "Applied", comp)
-                ).pack(side="right", padx=2)
-
-            if item["status"] != "Approved":
-                ctk.CTkButton(
-                    actions,
-                    text="✅ Approve",
-                    width=80,
-                    height=26,
-                    font=ctk.CTkFont(size=11, weight="bold"),
-                    fg_color="#1e8449",
-                    hover_color="#27ae60",
-                    command=lambda p_id=item["id"], comp=item["company"]: self.on_update_status(p_id, "Approved", comp)
-                ).pack(side="right", padx=2)
+        page = self.current_page
+        for text, target, enabled in (
+            ("⏭", total_pages, page < total_pages),
+            ("Next ▶", page + 1, page < total_pages),
+            (None, page, False),
+            ("◀ Prev", page - 1, page > 1),
+            ("⏮", 1, page > 1),
+        ):
+            if text is None:
+                widget = self._text(bar, f"{page} / {total_pages}", 12, bold=True, bg="#18181f")
             else:
-                # One-Click Promotion to Active Applications
-                ctk.CTkButton(
-                    actions,
-                    text="🚀 Move to Applications",
-                    height=26,
-                    font=ctk.CTkFont(size=11, weight="bold"),
-                    fg_color="#27ae60",
-                    hover_color="#219150",
-                    command=lambda it=item: self.on_promote_lead(it)
-                ).pack(side="right", padx=2)
+                widget = self._button(
+                    bar, text, lambda t=target: self._set_page(t), "#2c3e50", "#34495e", enabled=enabled
+                )
+            widget.pack(side="right", padx=self._px(4), pady=self._px(8))
+
+    def _set_page(self, page_num: int):
+        self.current_page = page_num
+        self._render_from_top()
+
+    # --------------------------------------------------------------------------
+    # CARD BUILDER
+    # --------------------------------------------------------------------------
+
+    def _create_card(self, host, item: Dict[str, Any], item_type: str):
+        px = self._px
+        card = tk.Frame(host, bg=CARD_BG, highlightthickness=1, highlightbackground=CARD_BORDER)
+        card.pack(fill="x", padx=px(4), pady=px(4))
+
+        # Header: badges on the right first, so a long company name never pushes them out
+        header = tk.Frame(card, bg=CARD_BG)
+        header.pack(fill="x", padx=px(12), pady=(px(8), px(2)))
+
+        status = item.get("status", "New")
+        if item_type == "local":
+            badge, color = ("Synced", "#1e8449") if item.get("pushed") else ("Local Draft", "#ba4a00")
+        else:
+            badge, color = status, status_color(status)
+        badges = [(badge, color, True)]
+        if item_type in ("discovery", "local"):
+            raw = str(item.get("score", "-"))
+            score = min(10, int(raw)) if raw.isdigit() else None
+            color = "#5d6d7e" if score is None or score < 4 else "#1e8449" if score >= 7 else "#ba4a00"
+            badges.append((f"★ Match: {raw if score is None else score}/10", color, True))
+        location = item.get("location") or "Remote"
+        badges.append((f"📍 {location[:57] + '...' if len(location) > 60 else location}", "#2c3e50", False))
+        for text, color, bold in badges:
+            self._text(header, text, 11, bold=bold, bg=color, padx=7, pady=3).pack(side="right", padx=px(3))
+        self._text(header, item.get("company", "Company"), 15, bold=True).pack(side="left")
+
+        self._text(card, item.get("role", "Software Role"), 13, bold=True, color="#5dade2").pack(
+            anchor="w", padx=px(12), pady=(0, px(3))
+        )
+
+        snippet = " ".join((item.get("notes") or "").split())
+        if snippet:
+            if len(snippet) > 150:
+                snippet = snippet[:150] + "..."
+            self._text(card, snippet, 11, color="#bdc3c7", justify="left", wraplength=px(760)).pack(
+                anchor="w", padx=px(12), pady=(0, px(6))
+            )
+
+        actions = tk.Frame(card, bg=CARD_BG)
+        actions.pack(fill="x", padx=px(12), pady=(px(2), px(8)))
+
+        def add(side: str, text: str, command, color: str, hover: str, bold: bool = False):
+            button = self._button(actions, text, command, color, hover, bold=bold)
+            button.pack(side=side, padx=px(3))
+            return button
+
+        add("left", "👁 Inspect Details", lambda: self.open_details_modal(item, item_type), "#1f6aa5", "#144d75", True)
+        if item.get("url"):
+            add("left", "🔗 Open Link", lambda: webbrowser.open(item["url"]), "#34495e", "#415b76")
+
+        if item_type == "discovery":
+            page_id, company = item["id"], item["company"]
+            add("right", "🗑", lambda: self.on_delete_single(page_id, company), "#7f1d1d", "#991b1b")
+            if status != "Dismissed":
+                add("right", "❌ Dismiss", lambda: self.on_update_status(page_id, "Dismissed", company),
+                    "#922b21", "#b03a2e")
+            if status != "Applied":
+                add("right", "🎯 Applied", lambda: self.on_promote_lead(item), "#2471a3", "#2980b9")
+            if status != "Approved":
+                add("right", "✅ Approve", lambda: self.on_update_status(page_id, "Approved", company),
+                    "#1e8449", "#27ae60", True)
 
         elif item_type == "local":
-            ctk.CTkButton(
-                actions,
-                text="📤 Push to Notion",
-                width=110,
-                height=26,
-                font=ctk.CTkFont(size=11, weight="bold"),
-                fg_color="#e67e22",
-                hover_color="#d35400",
-                command=lambda l=item: self.on_push_single_lead(l)
-            ).pack(side="right", padx=3)
-
-            ctk.CTkButton(
-                actions,
-                text="✕ Remove",
-                width=75,
-                height=26,
-                font=ctk.CTkFont(size=11),
-                fg_color="#7f1d1d",
-                hover_color="#991b1b",
-                command=lambda l=item: self.on_remove_local_lead(l)
-            ).pack(side="right", padx=3)
+            if not item.get("pushed"):
+                add("right", "📤 Push to Notion", lambda: self.on_push_single_lead(item), "#ba4a00", "#d35400", True)
+            add("right", "✕ Remove", lambda: self.on_remove_local_lead(item), "#7f1d1d", "#991b1b")
 
         elif item_type == "tracker":
-            # Active application controls
-            ctk.CTkButton(
-                actions,
-                text="🗑️ Archive",
-                width=75,
-                height=26,
-                font=ctk.CTkFont(size=11),
-                fg_color="#7f1d1d",
-                hover_color="#991b1b",
-                command=lambda p_id=item["id"], comp=item["company"]: self.on_delete_application(p_id, comp)
-            ).pack(side="right", padx=2)
+            page_id, company = item["id"], item["company"]
+            add("right", "🗑 Archive", lambda: self.on_delete_application(page_id, company), "#7f1d1d", "#991b1b")
+            stage_button = add("right", f"{status}  ▾", lambda: self._open_stage_menu(stage_button, item),
+                               "#1f6aa5", "#144d75", True)
 
-            # Quick stage updater
-            st_var = ctk.StringVar(value=item.get("status", "Applied"))
-            stage_dropdown = ctk.CTkOptionMenu(
-                actions,
-                values=["Wishlist", "Applied", "Screening", "Interview", "Offer", "Rejected"],
-                variable=st_var,
-                width=110,
-                height=26,
-                font=ctk.CTkFont(size=11),
-                command=lambda val, p_id=item["id"], comp=item["company"]: self.on_update_app_stage(p_id, val, comp)
+    def _open_stage_menu(self, button: tk.Label, item: Dict[str, Any]):
+        menu = tk.Menu(self, tearoff=0)
+        for stage in APPLICATION_STAGES:
+            menu.add_command(
+                label=f"✓ {stage}" if stage == item.get("status") else stage,
+                command=lambda s=stage: self.on_update_app_stage(item["id"], s, item["company"])
             )
-            stage_dropdown.pack(side="right", padx=4)
+        try:
+            menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+        finally:
+            menu.grab_release()
 
     # --------------------------------------------------------------------------
     # MODAL OPENERS
@@ -1445,7 +1370,6 @@ class CareerDashboardApp(ctk.CTk):
         callbacks = {
             "on_approve": lambda it: self.on_update_status(it["id"], "Approved", it["company"]),
             "on_dismiss": lambda it: self.on_update_status(it["id"], "Dismissed", it["company"]),
-            "on_applied": lambda it: self.on_update_status(it["id"], "Applied", it["company"]),
             "on_promote": lambda it: self.on_promote_lead(it),
             "on_stage_change": lambda it, stage: self.on_update_app_stage(it["id"], stage, it["company"])
         }
@@ -1458,43 +1382,79 @@ class CareerDashboardApp(ctk.CTk):
     # OPTIMISTIC LEAD ACTIONS & API CALLS
     # --------------------------------------------------------------------------
 
-    def on_update_status(self, page_id: str, new_status: str, company: str):
-        # Optimistic update in UI
-        for l in self.notion_leads:
-            if l["id"] == page_id:
-                l["status"] = new_status
-                break
-        self._update_metrics_and_filter_badges()
-        self.render_leads_list()
-        self.log(f"🔄 Setting '{company}' to {new_status}...\n")
+    def _save(self, work: Callable[[], Any], undo: Callable[[], None], what: str,
+              on_done: Optional[Callable[[Any], None]] = None):
+        """Runs a Notion change in the background. If it fails, undoes it on screen and says so."""
+        self._saves_pending += 1
+
+        def _finish(result: Any, error: Optional[str]):
+            self._saves_pending -= 1
+            self._saves_done += 1
+            if error is None:
+                if on_done:
+                    on_done(result)
+                return
+            undo()
+            self._update_metrics_and_filter_badges()
+            self.render_leads_list()
+            self.log(f"❌ Could not {what}: {error}\n")
+            messagebox.showerror("Not Saved", f"Could not {what}. The change was undone.\n\n{error}", parent=self)
 
         def _worker():
+            result, error = None, None
             try:
-                update_lead_status(page_id, new_status)
-                self.log(f"✅ '{company}' updated to {new_status}.\n")
+                result = work()
             except Exception as e:
-                self.log(f"❌ Failed to update '{company}': {str(e)}\n")
+                error = str(e) or type(e).__name__
+            self.after(0, lambda: _finish(result, error))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _set_status(self, items: List[Dict[str, Any]], page_id: str, new_status: str) -> Callable[[], None]:
+        """Changes the status on screen and returns the function that changes it back."""
+        item = next((i for i in items if i["id"] == page_id), None)
+        old_status = item["status"] if item else None
+        if item:
+            item["status"] = new_status
+        self._update_metrics_and_filter_badges()
+        self.render_leads_list()
+
+        def _undo():
+            if item and item["status"] == new_status:
+                item["status"] = old_status
+
+        return _undo
+
+    def _take_out(self, items: List[Dict[str, Any]], page_id: str) -> Callable[[], None]:
+        """Takes an item off the screen and returns the function that puts it back."""
+        index = next((n for n, i in enumerate(items) if i["id"] == page_id), None)
+        item = items.pop(index) if index is not None else None
+        self._update_metrics_and_filter_badges()
+        self.render_leads_list()
+
+        def _undo():
+            if item:
+                items.insert(index, item)
+
+        return _undo
+
+    def on_update_status(self, page_id: str, new_status: str, company: str):
+        undo = self._set_status(self.notion_leads, page_id, new_status)
+        self.log(f"🔄 Setting '{company}' to {new_status}...\n")
+        self._save(
+            lambda: update_lead_status(page_id, new_status), undo, f"set '{company}' to {new_status}",
+            lambda _r: self.log(f"✅ '{company}' updated to {new_status}.\n")
+        )
 
     def on_delete_single(self, page_id: str, company: str):
         if not messagebox.askyesno("Confirm Deletion", f"Move '{company}' to Notion Trash?"):
             return
-
-        # Optimistic update
-        self.notion_leads = [l for l in self.notion_leads if l["id"] != page_id]
-        self._update_metrics_and_filter_badges()
-        self.render_leads_list()
+        undo = self._take_out(self.notion_leads, page_id)
         self.log(f"🗑️ Archiving '{company}' to Trash...\n")
-
-        def _worker():
-            try:
-                delete_lead(page_id)
-                self.log(f"✅ '{company}' archived to Trash.\n")
-            except Exception as e:
-                self.log(f"❌ Error archiving '{company}': {str(e)}\n")
-
-        threading.Thread(target=_worker, daemon=True).start()
+        self._save(
+            lambda: delete_lead(page_id), undo, f"move '{company}' to Trash",
+            lambda _r: self.log(f"✅ '{company}' archived to Trash.\n")
+        )
 
     def on_clean_dismissed(self):
         dismissed_count = sum(1 for l in self.notion_leads if l.get("status", "").lower() == "dismissed")
@@ -1532,78 +1492,42 @@ class CareerDashboardApp(ctk.CTk):
     # --------------------------------------------------------------------------
 
     def on_update_app_stage(self, page_id: str, new_stage: str, company: str):
-        # Optimistic update
-        for a in self.active_applications:
-            if a["id"] == page_id:
-                a["status"] = new_stage
-                break
-        self._update_metrics_and_filter_badges()
-        self.render_leads_list()
-        self.log(f"🔄 Advancing application '{company}' to stage '{new_stage}'...\n")
-
-        def _worker():
-            try:
-                update_application_status(page_id, new_stage)
-                self.log(f"✅ Application stage for '{company}' saved as '{new_stage}'.\n")
-            except Exception as e:
-                self.log(f"❌ Failed to advance stage: {str(e)}\n")
-
-        threading.Thread(target=_worker, daemon=True).start()
+        undo = self._set_status(self.active_applications, page_id, new_stage)
+        self.log(f"🔄 Moving application '{company}' to stage '{new_stage}'...\n")
+        self._save(
+            lambda: update_application_status(page_id, new_stage), undo, f"move '{company}' to {new_stage}",
+            lambda _r: self.log(f"✅ Application stage for '{company}' saved as '{new_stage}'.\n")
+        )
 
     def on_delete_application(self, page_id: str, company: str):
         if not messagebox.askyesno("Confirm Archive", f"Archive application for '{company}' to trash?"):
             return
-
-        self.active_applications = [a for a in self.active_applications if a["id"] != page_id]
-        self._update_metrics_and_filter_badges()
-        self.render_leads_list()
+        undo = self._take_out(self.active_applications, page_id)
         self.log(f"🗑️ Archiving application '{company}'...\n")
-
-        def _worker():
-            try:
-                delete_application(page_id)
-                self.log(f"✅ Application for '{company}' archived.\n")
-            except Exception as e:
-                self.log(f"❌ Error archiving application: {str(e)}\n")
-
-        threading.Thread(target=_worker, daemon=True).start()
+        self._save(
+            lambda: delete_application(page_id), undo, f"archive the application for '{company}'",
+            lambda _r: self.log(f"✅ Application for '{company}' archived.\n")
+        )
 
     def on_promote_lead(self, lead: Dict[str, Any]):
-        """Promotes an approved discovery lead directly into the Active Applications tracker."""
-        comp = lead.get("company", "Company")
-        self.log(f"🚀 Promoting '{comp}' into Active Applications Tracker...\n")
+        """Marks a lead as Applied and adds it to Active Applications, unless it is already there."""
+        company = lead.get("company", "Company")
+        undo = self._set_status(self.notion_leads, lead["id"], "Applied")
+        self.log(f"🎯 Logging your application to '{company}'...\n")
 
-        # Mark discovery lead as Approved
-        lead["status"] = "Approved"
-        self._update_metrics_and_filter_badges()
-        self.render_leads_list()
+        def _work():
+            result = promote_lead_to_application(lead, initial_status="Applied")
+            update_lead_status(lead["id"], "Applied")
+            return result
 
-        def _worker():
-            try:
-                # 1. Update status in Discovery DB to Approved
-                if lead.get("id"):
-                    update_lead_status(lead["id"], "Approved")
+        def _done(result: str):
+            if result == "exists":
+                self.log(f"ℹ️ '{company}' is already in Active Applications, so no second entry was made.\n")
+            else:
+                self.log(f"🎉 '{company}' is now in Active Applications.\n")
+                self.refresh_all_data()
 
-                # 2. Create entry in Active Job Applications Tracker
-                promote_lead_to_application(lead, initial_status="Applied")
-                self.log(f"🎉 Successfully created active application for '{comp}' in Notion Tracker!\n")
-
-                # Refresh active applications
-                fresh_apps = fetch_active_applications(status_filter="all")
-                self.after(0, lambda: self._on_promoted_sync(fresh_apps, comp))
-            except Exception as e:
-                self.log(f"❌ Failed to promote lead: {str(e)}\n")
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _on_promoted_sync(self, fresh_apps: List[Dict], comp: str):
-        self.active_applications = fresh_apps
-        self._update_metrics_and_filter_badges()
-        messagebox.showinfo(
-            "Application Created",
-            f"'{comp}' has been promoted into your active Job Applications pipeline!",
-            parent=self
-        )
+        self._save(_work, undo, f"log the application to '{company}'", _done)
 
     # --------------------------------------------------------------------------
     # LOCAL LEADS & PUSH ACTIONS
@@ -1611,19 +1535,28 @@ class CareerDashboardApp(ctk.CTk):
 
     def on_push_single_lead(self, lead: Dict):
         self.log(f"📤 Pushing '{lead['company']}' to Notion Discovery Inbox...\n")
+
         def _worker():
-            try:
-                ok = push_leads_to_notion([lead])
-                if ok:
-                    self.log(f"✅ Pushed '{lead['company']}' to Notion!\n")
-                    lead["pushed"] = True
-                    self.after(0, self.render_leads_list)
-                    self.after(0, self.refresh_all_data)
-                else:
-                    self.log(f"ℹ️ '{lead['company']}' already exists in Notion.\n")
-            except Exception as e:
-                self.log(f"❌ Failed to push lead: {str(e)}\n")
+            added = push_leads_to_notion([lead])
+            self.after(0, lambda: self._on_pushed([lead], added))
+
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_pushed(self, leads: List[Dict], added: int):
+        failed = [lead for lead in leads if lead.get("push_error")]
+        already = len(leads) - added - len(failed)
+        self.log(f"📤 Added {added} to the Notion inbox, {already} already there, {len(failed)} failed.\n")
+        self._update_metrics_and_filter_badges()
+        self.render_leads_list()
+        if failed:
+            messagebox.showerror(
+                "Push Failed",
+                f"{len(failed)} lead(s) could not be pushed and are still in your local list.\n\n"
+                f"{failed[0].get('company', '')}: {failed[0]['push_error']}",
+                parent=self
+            )
+        if added:
+            self.refresh_all_data()
 
     def on_push_leads_clicked(self):
         unpushed = [l for l in self.local_leads if not l.get("pushed")]
@@ -1646,8 +1579,7 @@ class CareerDashboardApp(ctk.CTk):
                     if curr % 5 == 0 or curr == tot:
                         self.log(f"  • Pushed {curr}/{tot} leads to Notion...\n")
                 count = push_leads_to_notion(unpushed, progress_callback=_prog)
-                self.log(f"🎉 Successfully pushed {count} leads to Notion Discovery Inbox!\n")
-                self.after(0, self.refresh_all_data)
+                self.after(0, lambda: self._on_pushed(unpushed, count))
             except Exception as e:
                 self.log(f"❌ Error during push: {str(e)}\n")
             finally:
@@ -1696,9 +1628,9 @@ class CareerDashboardApp(ctk.CTk):
         country = None if country_choice in ("All (Profile Locations)", "") else country_choice
 
         max_queries = 20
-        if "50 Dorks" in depth_val:
+        if "Deep" in depth_val:
             max_queries = 50
-        elif "All Dorks" in depth_val:
+        elif "Full" in depth_val:
             max_queries = 0
 
         self.btn_run_scout.configure(state="disabled", text="⏳ Running Scout...")
@@ -1754,6 +1686,11 @@ class CareerDashboardApp(ctk.CTk):
     def on_app_close(self):
         stop_scout_process()
 
+        if self._saves_pending:
+            # Closing now would lose a change that is still on its way to Notion.
+            self.after(200, self.on_app_close)
+            return
+
         unpushed = [l for l in self.local_leads if not l.get("pushed")]
         if unpushed:
             ans = messagebox.askyesnocancel(
@@ -1766,11 +1703,12 @@ class CareerDashboardApp(ctk.CTk):
             )
             if ans is True:
                 self.log("📤 Pushing leads to Notion before exit...\n")
-                try:
-                    push_leads_to_notion(unpushed)
-                except Exception:
-                    pass
-                self.destroy()
+
+                def _worker():
+                    added = push_leads_to_notion(unpushed)
+                    self.after(0, lambda: self._on_pushed_before_exit(unpushed, added))
+
+                threading.Thread(target=_worker, daemon=True).start()
                 return
             elif ans is False:
                 self.destroy()
@@ -1779,6 +1717,12 @@ class CareerDashboardApp(ctk.CTk):
                 return
 
         self.destroy()
+
+    def _on_pushed_before_exit(self, leads: List[Dict], added: int):
+        if any(lead.get("push_error") for lead in leads):
+            self._on_pushed(leads, added)  # Says what failed and keeps the app open
+        else:
+            self.destroy()
 
 
 if __name__ == "__main__":
