@@ -6,10 +6,12 @@ Handles Notion API operations, Scout subprocess execution, and local-to-Notion s
 import os
 import re
 import sys
+import html
 import json
 import signal
 import subprocess
 import threading
+from datetime import date
 from typing import Any, Callable, Dict, List, Optional
 from dotenv import load_dotenv
 from notion_client import Client
@@ -131,6 +133,7 @@ def inspect_database_schema(client: Client, db_id: str) -> Dict[str, Any]:
         "location_prop": None,
         "score_prop": None,
         "category_prop": None,
+        "category_type": "select",
         "notes_prop": None,
         "date_prop": None,
         "priority_prop": None,
@@ -153,6 +156,7 @@ def inspect_database_schema(client: Client, db_id: str) -> Dict[str, Any]:
             schema["score_prop"] = name
         elif prop_type in ("select", "rich_text") and "category" in lower_name:
             schema["category_prop"] = name
+            schema["category_type"] = prop_type
         elif prop_type in ("rich_text", "select") and not schema["role_prop"] and any(k in lower_name for k in ["role", "position", "title", "job"]):
             schema["role_prop"] = name
         elif prop_type in ("rich_text", "select") and not schema["location_prop"] and any(k in lower_name for k in ["location", "place"]):
@@ -415,13 +419,49 @@ def delete_application(page_id: str) -> bool:
     client.pages.update(page_id=page_id, archived=True)
     return True
 
-def promote_lead_to_application(lead: Dict[str, Any], initial_status: str = "Applied") -> bool:
-    """Promotes an approved discovery lead into the Job Applications tracker database."""
+def _same_text(a: Any, b: Any) -> bool:
+    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
+def find_application(client: Client, db_id: str, lead: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The tracker page for this job, if there is one: same URL, or same company and role."""
+    schema = inspect_database_schema(client, db_id)
+    if schema.get("url_prop") and lead.get("url"):
+        pages = query_pages(
+            client, db_id, {"property": schema["url_prop"], "url": {"equals": lead["url"]}}, max_results=1
+        )
+        if pages:
+            return pages[0]
+
+    company, role = lead.get("company"), lead.get("role")
+    if not (schema.get("title_prop") and schema.get("role_prop") and company and role):
+        return None
+    pages = query_pages(client, db_id, {"property": schema["title_prop"], "title": {"contains": company}})
+    for page in pages:
+        if _same_text(_get_page_prop_text(page, schema["title_prop"]), company) and _same_text(
+            _get_page_prop_text(page, schema["role_prop"]), role
+        ):
+            return page
+    return None
+
+
+def promote_lead_to_application(lead: Dict[str, Any], initial_status: str = "Applied") -> str:
+    """Adds a discovery lead to the Job Applications tracker, unless the job is already there.
+
+    Returns "created", "updated" (it was on the wishlist and is now initial_status) or "exists".
+    An application that is already further along is never changed.
+    """
     client = get_notion_client()
     tracker_db_id = get_tracker_db_id()
     schema = inspect_database_schema(client, tracker_db_id)
 
-    from datetime import date
+    existing = find_application(client, tracker_db_id, lead)
+    if existing:
+        if _same_text(_get_page_prop_text(existing, schema.get("status_prop")), "Wishlist"):
+            update_application_status(existing["id"], initial_status)
+            return "updated"
+        return "exists"
+
     today_str = date.today().isoformat()
 
     title_prop = schema.get("title_prop") or "Company 1"
@@ -465,7 +505,7 @@ def promote_lead_to_application(lead: Dict[str, Any], initial_status: str = "App
         parent={"database_id": tracker_db_id},
         properties=properties
     )
-    return True
+    return "created"
 
 # --- Search Profile Operations ---
 
@@ -481,18 +521,84 @@ def load_search_profile() -> Dict[str, Any]:
     except Exception:
         return {}
 
+def _yaml_block(key: str, value: Any) -> List[str]:
+    import yaml
+    if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+        return [f"{key}:"] + [f"  - {json.dumps(v, ensure_ascii=False)}" for v in value]
+    return yaml.dump({key: value}, default_flow_style=False, sort_keys=False, allow_unicode=True).splitlines()
+
+
+def _replace_yaml_key(lines: List[str], key: str, value: Any) -> List[str]:
+    """Rewrites one top-level key and leaves every other line, comments included, as it is."""
+    start = next((i for i, line in enumerate(lines) if line.startswith(f"{key}:")), None)
+    if start is None:
+        return lines + [""] + _yaml_block(key, value)
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end][0] in " \t-#"):
+        end += 1
+    # Blank lines and unindented comments at the end introduce the next key, so they stay.
+    while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].startswith("#")):
+        end -= 1
+    return lines[:start] + _yaml_block(key, value) + lines[end:]
+
+
 def save_search_profile(profile_data: Dict[str, Any]) -> bool:
-    """Saves updated configuration to profile.yaml."""
+    """Saves the changed settings to profile.yaml, keeping the comments in the file."""
     profile_path = os.path.join(DEFAULT_SCOUT_DIR, "profile.yaml")
     try:
         import yaml
-        with open(profile_path, "w", encoding="utf-8") as f:
-            yaml.dump(profile_data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        text = ""
+        if os.path.exists(profile_path):
+            with open(profile_path, "r", encoding="utf-8") as f:
+                text = f.read()
+        current = yaml.safe_load(text) or {}
+        lines = text.splitlines()
+        for key, value in profile_data.items():
+            if key not in current or current[key] != value:
+                lines = _replace_yaml_key(lines, key, value)
+        new_text = "\n".join(lines).strip("\n") + "\n"
+        # Never write a file that reads back differently from what was asked for.
+        if yaml.safe_load(new_text) != {**current, **profile_data}:
+            return False
+        tmp_path = profile_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(new_text)
+        os.replace(tmp_path, profile_path)
         return True
     except Exception:
         return False
 
+
+COUNTRIES = [
+    "Germany", "Austria", "Switzerland", "Netherlands", "Belgium", "Ireland", "Spain", "Portugal", "Poland",
+    "France", "Italy", "Sweden", "Denmark", "Norway", "Finland", "United Kingdom", "United States", "Canada",
+    "Singapore", "Australia",
+]
+
+
+def country_choices(profile: Dict[str, Any]) -> List[str]:
+    """Countries named in the profile's locations, in the profile's order, or a default list."""
+    known = {c.casefold(): c for c in COUNTRIES}
+    chosen: List[str] = []
+    for location in profile.get("locations") or []:
+        country = known.get(str(location).strip().casefold())
+        if country and country not in chosen:
+            chosen.append(country)
+    return chosen or COUNTRIES
+
+
 # --- Local Discovered Jobs & Notion Push Operations ---
+
+def _plain_text(markup: Any) -> str:
+    """Job feeds send HTML, sometimes escaped twice. Returns readable text."""
+    text = str(markup or "")
+    if "&lt;" in text or "&amp;" in text:
+        text = html.unescape(text)
+    if not re.search(r"</?[a-zA-Z][^>]*>|&[a-z]+;", text):
+        return text
+    text = re.sub(r"</?[a-zA-Z][^>]*>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
 
 def load_local_discovered_jobs() -> List[Dict[str, Any]]:
     """Loads latest discovered jobs from job_discovery_inbox/discovered_jobs.json."""
@@ -514,7 +620,7 @@ def load_local_discovered_jobs() -> List[Dict[str, Any]]:
                         "score": str(item.get("score", "-")),
                         "category": item.get("category", "Search"),
                         "url": item.get("url", ""),
-                        "notes": item.get("snippet", ""),
+                        "notes": _plain_text(item.get("snippet")),
                         "date": "",
                         "source_type": "local",
                         "pushed": False
@@ -595,6 +701,18 @@ def push_single_lead_to_notion(lead: Dict[str, Any]) -> bool:
             "rich_text": [{"text": {"content": lead.get("notes", "")[:1800]}}]
         }
 
+    category = str(lead.get("category") or "").strip()
+    if schema.get("category_prop") and category not in ("", "-"):
+        # Same label the scout uses when it pushes a job itself.
+        label = category.replace("_", " ").title()[:100]
+        if schema.get("category_type") == "select":
+            properties[schema["category_prop"]] = {"select": {"name": label.replace(",", " ")}}
+        else:
+            properties[schema["category_prop"]] = {"rich_text": [{"text": {"content": label}}]}
+
+    if schema.get("date_prop"):
+        properties[schema["date_prop"]] = {"date": {"start": date.today().isoformat()}}
+
     # Deduplication check by URL
     if lead.get("url") and schema.get("url_prop"):
         dup_filter = {
@@ -613,46 +731,62 @@ def push_single_lead_to_notion(lead: Dict[str, Any]) -> bool:
     return True
 
 def push_leads_to_notion(leads: List[Dict[str, Any]], progress_callback: Optional[Callable[[int, int], None]] = None) -> int:
-    """Pushes a list of local leads to Notion, removing successfully pushed items from local pending inbox."""
+    """Pushes local leads to Notion and returns how many were added.
+
+    Leads that are in Notion afterwards, new or already there, get lead["pushed"] = True and leave
+    the local inbox. A lead that failed keeps its place and gets the reason in lead["push_error"].
+    """
     success_count = 0
     total = len(leads)
-    pushed_urls = set()
+    in_notion = set()
 
     for idx, lead in enumerate(leads):
+        lead.pop("push_error", None)
         try:
-            ok = push_single_lead_to_notion(lead)
-            if ok:
+            if push_single_lead_to_notion(lead):
                 success_count += 1
-                lead["pushed"] = True
-                if lead.get("url"):
-                    pushed_urls.add(lead["url"])
-        except Exception:
-            pass
+            lead["pushed"] = True
+            if lead.get("url"):
+                in_notion.add(lead["url"])
+        except Exception as e:
+            lead["push_error"] = str(e) or type(e).__name__
         if progress_callback:
             progress_callback(idx + 1, total)
 
-    # Sync pushed leads with local files
-    if pushed_urls:
-        seen_path = os.path.join(DEFAULT_SCOUT_DIR, "seen_jobs.json")
-        try:
-            seen_set = set()
-            if os.path.exists(seen_path):
-                with open(seen_path, "r", encoding="utf-8") as f:
-                    seen_set = set(json.load(f))
-            seen_set.update(pushed_urls)
-            with open(seen_path, "w", encoding="utf-8") as f:
-                json.dump(list(seen_set), f, indent=2)
-        except Exception:
-            pass
-
-        disc_path = os.path.join(DEFAULT_SCOUT_DIR, "discovered_jobs.json")
-        try:
-            with _INBOX_LOCK:
-                _drop_urls_from_inbox(disc_path, pushed_urls)
-        except Exception:
-            pass
-
+    _settle_urls(in_notion)
     return success_count
+
+
+def settle_local_leads(notion_urls: set) -> bool:
+    """Takes leads that are already in Notion out of the local inbox. Skipped while a scout runs."""
+    if scout_is_running():
+        return False
+    local_urls = {job["url"] for job in load_local_discovered_jobs() if job.get("url")}
+    _settle_urls(local_urls & set(notion_urls))
+    return True
+
+
+def _settle_urls(urls: set) -> None:
+    """Remembers urls as seen, so the scout skips them, and drops them from discovered_jobs.json."""
+    if not urls:
+        return
+    seen_path = os.path.join(DEFAULT_SCOUT_DIR, "seen_jobs.json")
+    try:
+        seen_set = set()
+        if os.path.exists(seen_path):
+            with open(seen_path, "r", encoding="utf-8") as f:
+                seen_set = set(json.load(f))
+        seen_set.update(urls)
+        with open(seen_path, "w", encoding="utf-8") as f:
+            json.dump(sorted(seen_set), f, indent=2)
+    except Exception:
+        pass
+
+    try:
+        with _INBOX_LOCK:
+            _drop_urls_from_inbox(os.path.join(DEFAULT_SCOUT_DIR, "discovered_jobs.json"), urls)
+    except Exception:
+        pass
 
 
 def _drop_urls_from_inbox(disc_path: str, urls: set) -> None:
@@ -693,7 +827,7 @@ def stop_scout_process() -> bool:
     return False
 
 def run_scout_process(
-    freshness: str = "24h",
+    freshness: str = "any",
     category: str = "all",
     max_queries: int = 25,
     rescan: bool = False,

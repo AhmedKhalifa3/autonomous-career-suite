@@ -49,3 +49,14 @@ def test_load_profile_merges_with_defaults(tmp_path):
 
 def test_load_profile_falls_back_on_missing_file(tmp_path):
     assert config.load_profile(str(tmp_path / "nope.yaml")) == config.DEFAULT_PROFILE
+
+
+def test_a_short_scan_covers_every_role_and_several_sites():
+    sites = ["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]
+    roles = ["QA Engineer", "SDET", "Test Engineer", "Backend Engineer"]
+    queries = [f'site:{site} "{role}"' for role in roles for site in sites] + ['site:notion.site "we are hiring"']
+    ordered = config.spread_queries(queries)
+    assert sorted(ordered) == sorted(queries)
+    assert {q.split(" ", 1)[1] for q in ordered[:4]} == {f'"{role}"' for role in roles}
+    assert len({q.split(" ", 1)[0] for q in ordered[:4]}) == 3
+    assert ordered[-1] == 'site:notion.site "we are hiring"'
